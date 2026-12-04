@@ -12,8 +12,8 @@ import (
 
 func TestJWTAuthAndRBAC(t *testing.T) {
 	config.AppConfig.JWTSecretKey = "test-secret"
-	validAdminToken, _ := security.GenerateToken("usr-1", "Administrator")
-	validUserToken, _ := security.GenerateToken("usr-2", "Viewer")
+	validAdminToken, _ := security.GenerateToken("usr-1", "Administrator", "Verified")
+	validUserToken, _ := security.GenerateToken("usr-2", "Viewer", "Pending")
 
 	app := fiber.New()
 	app.Use("/protected", JWTAuth())

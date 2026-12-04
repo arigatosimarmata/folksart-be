@@ -1,16 +1,26 @@
 package routes
 
 import (
+	"time"
+
+	_ "folksart-be/backend-golang/docs"
+	"folksart-be/backend-golang/internal/domain"
+	"folksart-be/backend-golang/internal/handlers"
+	"folksart-be/backend-golang/internal/security"
+	"folksart-be/backend-golang/middleware"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/gofiber/swagger"
-	"folksart-be/backend-golang/internal/handlers"
-	"folksart-be/backend-golang/middleware"
-	_ "folksart-be/backend-golang/docs" // Import generated docs
-	"time"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/valyala/fasthttp/fasthttpadaptor"
 )
 
 type HandlerContainer struct {
+	HealthHandler       *handlers.HealthHandler
+	AuthV1Handler       *handlers.AuthV1Handler
+	IntrospectHandler   *handlers.IntrospectHandler
+	SSOHandler          *handlers.SSOHandler
+	TenantHandler       *handlers.TenantHandler
 	UserHandler         *handlers.UserHandler
 	AuditHandler        *handlers.AuditHandler
 	AuthHandler         *handlers.AuthHandler
@@ -20,90 +30,174 @@ type HandlerContainer struct {
 	PolicyHandler       *handlers.PolicyHandler
 	NotificationHandler *handlers.NotificationHandler
 	ReportHandler       *handlers.ReportHandler
+
+	SessionStore   domain.SessionStore
+	RateLimiter    domain.RateLimiter
+	OpaqueMgr      *security.OpaqueTokenManager
+	AuthZEvaluator domain.AuthZEvaluator
 }
 
 func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
-	// Swagger Documentation
-	app.Get("/swagger/*", swagger.HandlerDefault)
-
-	// Root API Group
-	api := app.Group("/api/v1")
-
-	// Limiters
-	userLimiter := limiter.New(limiter.Config{
-		Max:        100,
-		Expiration: 1 * time.Hour,
+	// Root Kubernetes Probes & Prometheus Metrics
+	if hc.HealthHandler != nil {
+		app.Get("/health/live", hc.HealthHandler.Live)
+		app.Get("/health/ready", hc.HealthHandler.Ready)
+	}
+	app.Get("/metrics", func(c *fiber.Ctx) error {
+		fasthttpadaptor.NewFastHTTPHandler(promhttp.Handler())(c.Context())
+		return nil
 	})
 
-	// Public Authentication Endpoint
-	auth := api.Group("/auth")
-	auth.Post("/login", hc.AuthHandler.Login)
-	auth.Post("/register", hc.AuthHandler.RegisterCustomer)
+	app.Get("/swagger/*", swagger.HandlerDefault)
+	api := app.Group("/api/v1")
 
-	// Protected Route Group (Requires Bearer JWT Token)
-	protected := api.Group("", middleware.JWTAuth())
+	if hc.HealthHandler != nil {
+		api.Get("/health/live", hc.HealthHandler.Live)
+		api.Get("/health/ready", hc.HealthHandler.Ready)
+	}
 
-	// Protected Auth Endpoints & Sessions
-	protectedAuth := protected.Group("/auth")
-	protectedAuth.Post("/logout", hc.AuthHandler.Logout)
-	protectedAuth.Get("/me", hc.AuthHandler.Me)
-	protected.Get("/sessions", hc.AuthHandler.Sessions)
+	// Internal Phantom Token & Service-to-Service Endpoints (ADR-005)
+	if hc.IntrospectHandler != nil {
+		internalPub := api.Group("/internal")
+		internalPub.Post("/introspect", hc.IntrospectHandler.Introspect)
+		internalPub.Get("/.well-known/jwks.json", hc.IntrospectHandler.JWKS)
+	}
 
-	// 1. Identity Directory Operations
-	users := protected.Group("/users", userLimiter)
-	users.Get("/", hc.UserHandler.ListUsers)
-	users.Post("/", middleware.RBAC("Administrator"), hc.UserHandler.EnrollUser)
-	users.Patch("/:id", hc.UserHandler.UpdateUser)
-	users.Delete("/:id", middleware.RBAC("Administrator"), hc.UserHandler.DeleteUser)
+	// Fase 1 CIAM & Workforce OIDC Routes (Opaque Token + Redis Sliding-Window Rate Limit)
+	if hc.AuthV1Handler != nil {
+		auth := api.Group("/auth")
+		auth.Post("/register",
+			middleware.RedisRateLimit(hc.RateLimiter, "register", 5, 15*time.Minute, true, nil),
+			hc.AuthV1Handler.Register)
+		auth.Post("/register/verify",
+			middleware.RedisRateLimit(hc.RateLimiter, "register_verify", 5, 15*time.Minute, true, nil),
+			hc.AuthV1Handler.VerifyRegistration)
+		auth.Post("/login",
+			middleware.RedisRateLimit(hc.RateLimiter, "login", 10, 1*time.Minute, true, nil),
+			hc.AuthV1Handler.Login)
+		auth.Post("/refresh", hc.AuthV1Handler.Refresh)
+		auth.Post("/password/forgot",
+			middleware.RedisRateLimit(hc.RateLimiter, "pwd_forgot", 5, 15*time.Minute, true, nil),
+			hc.AuthV1Handler.ForgotPassword)
+		auth.Post("/password/reset", hc.AuthV1Handler.ResetPassword)
 
-	// KYC
-	users.Get("/:id/kyc", hc.KYCHandler.Status)
-	users.Post("/:id/kyc", hc.KYCHandler.Submit)
-	users.Patch("/:id/kyc", middleware.RBAC("Administrator"), hc.KYCHandler.Review)
+		if hc.SSOHandler != nil {
+			auth.Get("/sso/:provider/authorize", hc.SSOHandler.Authorize)
+			auth.Post("/sso/:provider/callback", hc.SSOHandler.Callback)
+		}
 
-	// 2. Role & Permission
-	roles := protected.Group("/roles")
-	roles.Get("/", hc.RoleHandler.ListRoles)
-	roles.Post("/", middleware.RBAC("Administrator"), hc.RoleHandler.CreateRole)
-	roles.Post("/assign/:id", middleware.RBAC("Administrator"), hc.RoleHandler.AssignUserRole)
-	protected.Get("/permissions", hc.RoleHandler.ListPermissions)
+		// Session listing/revocation accepts either full fat_v1_ or 409 limited_action_token (fat_v1_lim_)
+		sessionAuth := middleware.OpaqueAuth(hc.SessionStore, hc.OpaqueMgr, true)
+		api.Get("/sessions", sessionAuth, hc.AuthV1Handler.Sessions)
+		api.Delete("/sessions/:session_id", sessionAuth, hc.AuthV1Handler.RevokeSession)
 
-	// 3. Access Request & Approval
-	ar := protected.Group("/access-requests")
-	ar.Get("/", hc.ARHandler.List)
-	ar.Post("/", hc.ARHandler.Submit)
-	ar.Post("/:id/approve", middleware.RBAC("Administrator"), hc.ARHandler.Approve)
-	ar.Post("/:id/reject", middleware.RBAC("Administrator"), hc.ARHandler.Reject)
+		// Strict Opaque Auth (blocks limited_action_token per SEC-03)
+		strictAuth := middleware.OpaqueAuth(hc.SessionStore, hc.OpaqueMgr, false)
+		authProtected := auth.Group("", strictAuth)
+		authProtected.Post("/logout", hc.AuthV1Handler.Logout)
+		authProtected.Get("/me", hc.AuthV1Handler.Me)
+		authProtected.Post("/password/change",
+			middleware.RedisRateLimit(hc.RateLimiter, "pwd_change", 5, 15*time.Minute, true, middleware.ActorOrIPKey),
+			middleware.DenyDuringCoolingOff(),
+			hc.AuthV1Handler.ChangePassword)
+		authProtected.Post("/mfa/enroll",
+			middleware.RedisRateLimit(hc.RateLimiter, "mfa", 5, 15*time.Minute, true, middleware.ActorOrIPKey),
+			middleware.DenyDuringCoolingOff(),
+			hc.AuthV1Handler.EnrollTOTP)
+		authProtected.Post("/mfa/verify",
+			middleware.RedisRateLimit(hc.RateLimiter, "mfa", 5, 15*time.Minute, true, middleware.ActorOrIPKey),
+			hc.AuthV1Handler.VerifyTOTP)
+		authProtected.Post("/contact/change/request",
+			middleware.RedisRateLimit(hc.RateLimiter, "contact_change", 3, 1*time.Hour, true, middleware.ActorOrIPKey),
+			hc.AuthV1Handler.RequestContactChange)
+		authProtected.Post("/contact/change/verify", hc.AuthV1Handler.VerifyContactChange)
 
-	// 4. Policy Engine
-	policies := protected.Group("/policies")
-	policies.Get("/", hc.PolicyHandler.List)
-	policies.Post("/", middleware.RBAC("Administrator"), hc.PolicyHandler.Create)
-	policies.Patch("/:id", middleware.RBAC("Administrator"), hc.PolicyHandler.Update)
-	policies.Delete("/:id", middleware.RBAC("Administrator"), hc.PolicyHandler.Delete)
-	policies.Post("/evaluate", hc.PolicyHandler.Evaluate)
+		if hc.IntrospectHandler != nil {
+			sc := api.Group("/internal/service-clients", strictAuth)
+			sc.Post("/", middleware.RequirePermission(hc.AuthZEvaluator, "iam:service_client:manage"), hc.IntrospectHandler.CreateServiceClient)
+			sc.Get("/", middleware.RequirePermission(hc.AuthZEvaluator, "iam:service_client:read"), hc.IntrospectHandler.ListServiceClients)
+			sc.Post("/:client_id/rotate-secret", middleware.RequirePermission(hc.AuthZEvaluator, "iam:service_client:manage"), hc.IntrospectHandler.RotateSecret)
+			sc.Post("/:client_id/revoke", middleware.RequirePermission(hc.AuthZEvaluator, "iam:service_client:manage"), hc.IntrospectHandler.Revoke)
+		}
 
-	// 5. Audit Trails
-	audit := protected.Group("/audit-logs")
-	audit.Get("/", hc.AuditHandler.ListAuditLogs)
-	audit.Post("/", hc.AuditHandler.CreateLog)
-	audit.Post("/sign", middleware.RBAC("Administrator"), hc.AuditHandler.SignLogs)
+		if hc.TenantHandler != nil {
+			tenants := api.Group("/tenants", strictAuth)
+			tenants.Post("/", hc.TenantHandler.Create)
+			tenants.Get("/:tid", middleware.RequirePermission(hc.AuthZEvaluator, "tenant:policy:manage"), hc.TenantHandler.Get)
+			tenants.Put("/:tid/security-policy", middleware.RequirePermission(hc.AuthZEvaluator, "tenant:policy:manage"), hc.TenantHandler.UpdateSecurityPolicy)
+			tenants.Put("/:tid/idp-configs", middleware.RequirePermission(hc.AuthZEvaluator, "tenant:policy:manage"), hc.TenantHandler.UpsertOIDCProvider)
+		}
+	} else if hc.AuthHandler != nil {
+		auth := api.Group("/auth")
+		auth.Post("/login", hc.AuthHandler.Login)
+		auth.Post("/register", hc.AuthHandler.RegisterCustomer)
+	}
 
-	// 6. Inter-Service Auth (Internal)
-	internal := protected.Group("/internal")
-	internal.Post("/token", hc.AuthHandler.InternalToken)
-	internal.Get("/token/verify", hc.AuthHandler.VerifyInternalToken)
+	// Governance & Directory Routes (OpaqueAuth when SessionStore configured, JWT fallback for unit harnesses)
+	var protected fiber.Router
+	if hc.SessionStore != nil && hc.OpaqueMgr != nil {
+		protected = api.Group("", middleware.OpaqueAuth(hc.SessionStore, hc.OpaqueMgr, false))
+	} else {
+		protected = api.Group("", middleware.JWTAuth())
+	}
 
-	// 7. Notification & Alerting
-	protected.Get("/notification-rules", hc.NotificationHandler.ListRules)
-	protected.Post("/notification-rules", middleware.RBAC("Administrator"), hc.NotificationHandler.CreateRule)
-	protected.Get("/notifications", hc.NotificationHandler.ListNotifications)
+	userLimiter := limiter.New(limiter.Config{Max: 100, Expiration: 1 * time.Hour})
+	if hc.UserHandler != nil {
+		users := protected.Group("/users", userLimiter)
+		users.Get("/", hc.UserHandler.ListUsers)
+		users.Post("/", hc.UserHandler.EnrollUser)
+		users.Patch("/:id", hc.UserHandler.UpdateUser)
+		users.Delete("/:id", hc.UserHandler.DeleteUser)
+		if hc.KYCHandler != nil {
+			users.Get("/:id/kyc", hc.KYCHandler.Status)
+			users.Post("/:id/kyc", hc.KYCHandler.Submit)
+			users.Patch("/:id/kyc", hc.KYCHandler.Review)
+		}
+	}
 
-	// 8. Report & Export
-	reports := protected.Group("/reports")
-	reports.Get("/access-summary", hc.ReportHandler.AccessSummary)
-	reports.Get("/risk-score-trend", hc.ReportHandler.RiskTrend)
+	if hc.RoleHandler != nil {
+		roles := protected.Group("/roles")
+		roles.Get("/", hc.RoleHandler.ListRoles)
+		roles.Post("/", hc.RoleHandler.CreateRole)
+		roles.Post("/assign/:id", hc.RoleHandler.AssignUserRole)
+		protected.Get("/permissions", hc.RoleHandler.ListPermissions)
+	}
 
-	// 9. API Documentation (Static)
+	if hc.ARHandler != nil {
+		ar := protected.Group("/access-requests")
+		ar.Get("/", hc.ARHandler.List)
+		ar.Post("/", hc.ARHandler.Submit)
+		ar.Post("/:id/approve", hc.ARHandler.Approve)
+		ar.Post("/:id/reject", hc.ARHandler.Reject)
+	}
+
+	if hc.PolicyHandler != nil {
+		policies := protected.Group("/policies")
+		policies.Get("/", hc.PolicyHandler.List)
+		policies.Post("/", hc.PolicyHandler.Create)
+		policies.Patch("/:id", hc.PolicyHandler.Update)
+		policies.Delete("/:id", hc.PolicyHandler.Delete)
+		policies.Post("/evaluate", hc.PolicyHandler.Evaluate)
+	}
+
+	if hc.AuditHandler != nil {
+		audit := protected.Group("/audit-logs")
+		audit.Get("/", hc.AuditHandler.ListAuditLogs)
+		audit.Post("/", hc.AuditHandler.CreateLog)
+		audit.Post("/sign", hc.AuditHandler.SignLogs)
+	}
+
+	if hc.NotificationHandler != nil {
+		protected.Get("/notification-rules", hc.NotificationHandler.ListRules)
+		protected.Post("/notification-rules", hc.NotificationHandler.CreateRule)
+		protected.Get("/notifications", hc.NotificationHandler.ListNotifications)
+	}
+
+	if hc.ReportHandler != nil {
+		reports := protected.Group("/reports")
+		reports.Get("/access-summary", hc.ReportHandler.AccessSummary)
+		reports.Get("/risk-score-trend", hc.ReportHandler.RiskTrend)
+	}
+
 	app.Static("/docs", "./backend-golang/docs")
 }

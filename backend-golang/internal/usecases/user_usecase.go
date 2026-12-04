@@ -3,11 +3,17 @@ package usecases
 import (
 	"context"
 	"fmt"
-	"math/rand"
 	"strings"
 	"time"
 
+	"folksart-be/backend-golang/errs"
 	"folksart-be/backend-golang/internal/domain"
+	"folksart-be/backend-golang/internal/security"
+)
+
+const (
+	defaultPassword   = "password123"
+	roleAdministrator = "Administrator"
 )
 
 type userUsecase struct {
@@ -15,6 +21,7 @@ type userUsecase struct {
 	auditRepo domain.AuditRepository
 }
 
+// NewUserUsecase creates a new UserUsecase instance
 func NewUserUsecase(ur domain.UserRepository, ar domain.AuditRepository) domain.UserUsecase {
 	return &userUsecase{
 		userRepo:  ur,
@@ -28,7 +35,20 @@ func (u *userUsecase) FetchDirectories(ctx context.Context, filter domain.UserFi
 
 func (u *userUsecase) EnrollPrincipal(ctx context.Context, name, email, role, department, operator string) (*domain.IAMUser, error) {
 	if name == "" || email == "" || role == "" || department == "" {
-		return nil, fmt.Errorf("insufficient enrollment credentials provided")
+		return nil, fmt.Errorf("%w: insufficient enrollment credentials provided", errs.ErrBadRequest)
+	}
+
+	existingUser, err := u.userRepo.GetByEmail(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	if existingUser != nil {
+		return nil, fmt.Errorf("%w: user with email already exists", errs.ErrConflict)
+	}
+
+	passwordHash, err := security.HashPassword(defaultPassword)
+	if err != nil {
+		return nil, fmt.Errorf("failed to hash default password: %w", err)
 	}
 
 	cleanUsername := strings.ToLower(strings.ReplaceAll(name, " ", ""))
@@ -36,50 +56,34 @@ func (u *userUsecase) EnrollPrincipal(ctx context.Context, name, email, role, de
 		cleanUsername = cleanUsername[:15]
 	}
 
-	rand.Seed(time.Now().UnixNano())
-	randomID := fmt.Sprintf("usr-%d", 1000+rand.Intn(9000))
-	createdAt := time.Now()
-	riskScore := 10 + rand.Intn(25)
+	now := time.Now()
+	randomID := generateRandomID("usr")
 
 	newUser := &domain.IAMUser{
-		ID:         randomID,
-		Name:       name,
-		Username:   cleanUsername,
-		Email:      email,
-		Phone:      "+1 (555) 012-7492",
-		Role:       role,
-		Status:     "Active",
-		KYCStatus:  "Pending",
-		Department: department,
-		RiskScore:  riskScore,
-		MFAEnabled: false,
-		UserType:   "workforce",
-		TenantID:   "internal-org",
-		IsVerified: true,
-		CreatedAt:  createdAt,
+		ID:           randomID,
+		Name:         name,
+		Username:     cleanUsername,
+		Email:        email,
+		PasswordHash: passwordHash,
+		Phone:        "+1 (555) 012-7492",
+		Role:         role,
+		Status:       statusActive,
+		KYCStatus:    kycPending,
+		Department:   department,
+		RiskScore:    15,
+		MFAEnabled:   false,
+		UserType:     "workforce",
+		TenantID:     "default",
+		IsVerified:   true,
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}
 
 	if err := u.userRepo.Store(ctx, newUser); err != nil {
 		return nil, err
 	}
 
-	logID := fmt.Sprintf("log-%d", 1000+rand.Intn(9000))
-	actor := operator
-	if actor == "" {
-		actor = "identity_provisioner"
-	}
-	actionStr := fmt.Sprintf("Enrolled Subject Principal (Role: %s)", role)
-
-	newAudit := &domain.AuditLog{
-		ID:        logID,
-		Timestamp: createdAt,
-		Actor:     actor,
-		Action:    actionStr,
-		Target:    name,
-		Severity:  "Medium",
-	}
-
-	_ = u.auditRepo.Store(ctx, newAudit)
+	u.recordAuditLog(ctx, operator, fmt.Sprintf("Enrolled Subject Principal (Role: %s)", role), name, "Medium")
 
 	return newUser, nil
 }
@@ -90,34 +94,10 @@ func (u *userUsecase) PatchPrincipal(ctx context.Context, id string, status, kyc
 		return nil, err
 	}
 	if existingUser == nil {
-		return nil, fmt.Errorf("user metadata not discovered matching identifier")
+		return nil, errs.ErrNotFound
 	}
 
-	var changes []string
-
-	if status != nil {
-		changes = append(changes, fmt.Sprintf("Status altered from '%s' to '%s'", existingUser.Status, *status))
-		existingUser.Status = *status
-	}
-	if kycStatus != nil {
-		changes = append(changes, fmt.Sprintf("KYC updated to '%s'", *kycStatus))
-		existingUser.KYCStatus = *kycStatus
-	}
-	if riskScore != nil {
-		safeScore := *riskScore
-		if safeScore < 0 {
-			safeScore = 0
-		} else if safeScore > 100 {
-			safeScore = 100
-		}
-		changes = append(changes, fmt.Sprintf("Risk shifted from %d%% to %d%%", existingUser.RiskScore, safeScore))
-		existingUser.RiskScore = safeScore
-	}
-	if mfaEnabled != nil {
-		changes = append(changes, fmt.Sprintf("MFA switch shifted to %v", *mfaEnabled))
-		existingUser.MFAEnabled = *mfaEnabled
-	}
-
+	changes := u.applyUserChanges(existingUser, status, kycStatus, riskScore, mfaEnabled)
 	if len(changes) == 0 {
 		return existingUser, nil
 	}
@@ -126,34 +106,53 @@ func (u *userUsecase) PatchPrincipal(ctx context.Context, id string, status, kyc
 		return nil, err
 	}
 
-	severity := "Low"
-	if status != nil && *status == "Banned" {
-		severity = "Critical"
-	} else if riskScore != nil && *riskScore > 75 {
-		severity = "High"
-	} else if kycStatus != nil {
-		severity = "Medium"
-	}
-
-	logID := fmt.Sprintf("log-%d", 1000+rand.Intn(9000))
-	actor := operator
-	if actor == "" {
-		actor = "security_officer"
-	}
+	severity := u.determinePatchSeverity(status, riskScore, kycStatus)
 	actionText := fmt.Sprintf("Attributes Patch: [%s]", strings.Join(changes, " | "))
-
-	audit := &domain.AuditLog{
-		ID:        logID,
-		Timestamp: time.Now(),
-		Actor:     actor,
-		Action:    actionText,
-		Target:    existingUser.Name,
-		Severity:  severity,
-	}
-
-	_ = u.auditRepo.Store(ctx, audit)
+	u.recordAuditLog(ctx, operator, actionText, existingUser.Name, severity)
 
 	return existingUser, nil
+}
+
+func (u *userUsecase) applyUserChanges(user *domain.IAMUser, status, kycStatus *string, riskScore *int, mfaEnabled *bool) []string {
+	var changes []string
+
+	if status != nil && *status != user.Status {
+		changes = append(changes, fmt.Sprintf("Status altered from '%s' to '%s'", user.Status, *status))
+		user.Status = *status
+	}
+	if kycStatus != nil && *kycStatus != user.KYCStatus {
+		changes = append(changes, fmt.Sprintf("KYC updated to '%s'", *kycStatus))
+		user.KYCStatus = *kycStatus
+	}
+	if riskScore != nil && *riskScore != user.RiskScore {
+		safeScore := *riskScore
+		if safeScore < 0 {
+			safeScore = 0
+		} else if safeScore > 100 {
+			safeScore = 100
+		}
+		changes = append(changes, fmt.Sprintf("Risk shifted from %d%% to %d%%", user.RiskScore, safeScore))
+		user.RiskScore = safeScore
+	}
+	if mfaEnabled != nil && *mfaEnabled != user.MFAEnabled {
+		changes = append(changes, fmt.Sprintf("MFA switch shifted to %v", *mfaEnabled))
+		user.MFAEnabled = *mfaEnabled
+	}
+
+	return changes
+}
+
+func (u *userUsecase) determinePatchSeverity(status *string, riskScore *int, kycStatus *string) string {
+	if status != nil && *status == "Banned" {
+		return "Critical"
+	}
+	if riskScore != nil && *riskScore > 75 {
+		return "High"
+	}
+	if kycStatus != nil {
+		return "Medium"
+	}
+	return "Low"
 }
 
 func (u *userUsecase) DecommissionPrincipal(ctx context.Context, id, operator string) error {
@@ -162,30 +161,14 @@ func (u *userUsecase) DecommissionPrincipal(ctx context.Context, id, operator st
 		return err
 	}
 	if existingUser == nil {
-		return fmt.Errorf("identity record not found")
+		return errs.ErrNotFound
 	}
 
 	if err := u.userRepo.Delete(ctx, id); err != nil {
 		return err
 	}
 
-	logID := fmt.Sprintf("log-%d", 1000+rand.Intn(9000))
-	actor := operator
-	if actor == "" {
-		actor = "admin_operator"
-	}
-
-	audit := &domain.AuditLog{
-		ID:        logID,
-		Timestamp: time.Now(),
-		Actor:     actor,
-		Action:    "Permanent Governance Offboarding (Account Decommissioned)",
-		Target:    existingUser.Name,
-		Severity:  "Critical",
-	}
-
-	_ = u.auditRepo.Store(ctx, audit)
-
+	u.recordAuditLog(ctx, operator, "Permanent Governance Offboarding (Account Decommissioned)", existingUser.Name, "Critical")
 	return nil
 }
 
@@ -196,4 +179,27 @@ func (u *userUsecase) ExportCSVStream(ctx context.Context, filter domain.UserFil
 
 	users, _, err := u.userRepo.List(ctx, csvFilter)
 	return users, err
+}
+
+func (u *userUsecase) recordAuditLog(ctx context.Context, actor, action, target, severity string) {
+	if u.auditRepo == nil {
+		return
+	}
+
+	if actor == "" {
+		actor = "system_operator"
+	}
+
+	audit := &domain.AuditLog{
+		ID:             generateRandomID("log"),
+		Timestamp:      time.Now(),
+		ActorID:        actor,
+		ActorUsername:  actor,
+		Action:         action,
+		TargetResource: target,
+		Severity:       severity,
+		IPAddress:      "127.0.0.1",
+	}
+
+	_ = u.auditRepo.Store(ctx, audit)
 }

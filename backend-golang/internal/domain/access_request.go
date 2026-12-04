@@ -6,17 +6,37 @@ import (
 )
 
 type AccessRequest struct {
-	ID             string
-	RequesterID    string
-	RequesterName  string
-	Resource       string
-	AccessLevel    string
-	Justification  string
-	Status         string
-	RequestedAt    time.Time
-	ApprovedBy     *string
-	ApprovedAt     *time.Time
-	ExpiresAt      *time.Time
+	ID            string
+	UserID        string
+	UserName      string
+	RoleID        string
+	RoleName      string
+	Reason        string
+	DurationHours int
+	Status        string // pending, approved, rejected, expired, revoked
+	CurrentStep   string
+	RequestedAt   time.Time
+	ExpiresAt     *time.Time
+	Approvals     []AccessRequestApproval
+}
+
+type AccessRequestApproval struct {
+	ID          string
+	RequestID   string
+	ApproverID  string
+	ApproverName string
+	StepName    string
+	Decision    string // approved, rejected
+	Note        string
+	ReviewedAt  time.Time
+}
+
+type AccessRequestRepository interface {
+	GetByID(ctx context.Context, id string) (*AccessRequest, error)
+	List(ctx context.Context, status, userID string) ([]AccessRequest, error)
+	Store(ctx context.Context, req *AccessRequest) error
+	UpdateStatus(ctx context.Context, id, status, currentStep string) error
+	AddApproval(ctx context.Context, approval *AccessRequestApproval) error
 }
 
 type AccessRequestUsecase interface {

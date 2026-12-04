@@ -6,22 +6,35 @@ import (
 )
 
 type Policy struct {
-	ID          string
-	Name        string
-	Description string
-	Condition   interface{}
-	Action      string
-	Priority    int
-	Active      bool
-	CreatedAt   time.Time
+	ID              string
+	Name            string
+	Description     string
+	Effect          string // allow, deny
+	ResourcePattern string
+	ActionPattern   string
+	CELExpression   string
+	Priority        int
+	IsActive        bool
+	TenantID        string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 type PolicyEvaluation struct {
 	UserID        string
 	Resource      string
 	Action        string
-	Decision      string
+	Decision      string // allow, deny
 	MatchedPolicy *Policy
+	Reason        string
+}
+
+type PolicyRepository interface {
+	GetByID(ctx context.Context, id string) (*Policy, error)
+	List(ctx context.Context, tenantID string, activeOnly bool) ([]Policy, error)
+	Store(ctx context.Context, policy *Policy) error
+	Update(ctx context.Context, policy *Policy) error
+	Delete(ctx context.Context, id string) error
 }
 
 type PolicyUsecase interface {

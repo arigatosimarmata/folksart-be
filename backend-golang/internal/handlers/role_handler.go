@@ -71,7 +71,7 @@ func (h *RoleHandler) ListPermissions(c *fiber.Ctx) error {
 	for _, perm := range perms {
 		permDtos = append(permDtos, dto.PermissionResponse{
 			ID:          perm.ID,
-			Key:         perm.Key,
+			Key:         perm.Code,
 			Description: perm.Description,
 		})
 	}

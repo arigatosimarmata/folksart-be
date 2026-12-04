@@ -10,3 +10,4 @@ coverage/
 backend-golang/backend-golang
 logs/
 backend-golang/logs/
+/storage/

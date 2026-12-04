@@ -1,0 +1,43 @@
+run:
+  timeout: 5m
+
+linters:
+  enable:
+    - govet
+    - errcheck
+    - staticcheck
+    - unused
+    - gosimple
+    - ineffassign
+    - depguard
+    - gocognit
+
+linters-settings:
+  gocognit:
+    min-complexity: 25
+  depguard:
+    rules:
+      domain-purity:
+        files:
+          - "**/internal/domain/**/*.go"
+        deny:
+          - pkg: "github.com/gofiber/fiber"
+            desc: "domain must not depend on HTTP transport framework"
+          - pkg: "github.com/valyala/fasthttp"
+            desc: "domain must not depend on fasthttp"
+          - pkg: "database/sql"
+            desc: "domain must not depend on SQL driver types"
+          - pkg: "github.com/redis/go-redis"
+            desc: "domain must not depend on Redis driver"
+      usecase-purity:
+        files:
+          - "**/internal/usecases/**/*.go"
+        deny:
+          - pkg: "github.com/gofiber/fiber"
+            desc: "usecases must not import *fiber.Ctx or Fiber"
+          - pkg: "github.com/valyala/fasthttp"
+            desc: "usecases must not import fasthttp"
+          - pkg: "database/sql"
+            desc: "usecases must use domain.TxRunner instead of *sql.DB/*sql.Tx"
+          - pkg: "github.com/redis/go-redis"
+            desc: "usecases must use domain cache/session ports instead of go-redis"

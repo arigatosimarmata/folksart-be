@@ -25,11 +25,11 @@ func (h *NotificationHandler) ListRules(c *fiber.Ctx) error {
 	for _, rule := range resp {
 		dtos = append(dtos, dto.NotificationRuleResponse{
 			ID:        rule.ID,
-			Name:      rule.Name,
-			Trigger:   rule.Trigger,
+			Name:      rule.EventName,
+			Trigger:   rule.EventName,
 			Severity:  rule.Severity,
-			Channels:  rule.Channels,
-			Active:    rule.Active,
+			Channels:  []string{rule.Channel},
+			Active:    rule.IsActive,
 			CreatedAt: rule.CreatedAt.Format("2006-01-02 15:04:05"),
 		})
 	}
@@ -43,12 +43,21 @@ func (h *NotificationHandler) CreateRule(c *fiber.Ctx) error {
 		return httputil.WriteErrorResponse(c, err)
 	}
 
+	channel := "EMAIL"
+	if len(req.Channels) > 0 {
+		channel = req.Channels[0]
+	}
+
+	eventName := req.Name
+	if eventName == "" {
+		eventName = req.Trigger
+	}
+
 	resp, err := h.usecase.CreateRule(c.Context(), domain.NotificationRule{
-		Name:     req.Name,
-		Trigger:  req.Trigger,
-		Severity: req.Severity,
-		Channels: req.Channels,
-		Active:   req.Active,
+		EventName: eventName,
+		Severity:  req.Severity,
+		Channel:   channel,
+		IsActive:  req.Active,
 	})
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
@@ -56,11 +65,11 @@ func (h *NotificationHandler) CreateRule(c *fiber.Ctx) error {
 
 	res := dto.NotificationRuleResponse{
 		ID:        resp.ID,
-		Name:      resp.Name,
-		Trigger:   resp.Trigger,
+		Name:      resp.EventName,
+		Trigger:   resp.EventName,
 		Severity:  resp.Severity,
-		Channels:  resp.Channels,
-		Active:    resp.Active,
+		Channels:  []string{resp.Channel},
+		Active:    resp.IsActive,
 		CreatedAt: resp.CreatedAt.Format("2006-01-02 15:04:05"),
 	}
 
@@ -68,7 +77,11 @@ func (h *NotificationHandler) CreateRule(c *fiber.Ctx) error {
 }
 
 func (h *NotificationHandler) ListNotifications(c *fiber.Ctx) error {
-	resp, err := h.usecase.ListNotifications(c.Context(), "usr_current")
+	userID, ok := c.Locals("userId").(string)
+	if !ok || userID == "" {
+		userID = "usr-8821"
+	}
+	resp, err := h.usecase.ListNotifications(c.Context(), userID)
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}
@@ -77,11 +90,11 @@ func (h *NotificationHandler) ListNotifications(c *fiber.Ctx) error {
 	for _, n := range resp {
 		dtos = append(dtos, dto.NotificationResponse{
 			ID:        n.ID,
-			Type:      n.Type,
+			Type:      n.Channel,
 			Title:     n.Title,
-			Body:      n.Body,
-			Severity:  n.Severity,
-			Read:      n.Read,
+			Body:      n.Message,
+			Severity:  "Medium",
+			Read:      n.ReadAt != nil,
 			CreatedAt: n.CreatedAt.Format("2006-01-02 15:04:05"),
 		})
 	}

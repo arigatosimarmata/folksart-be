@@ -7,31 +7,106 @@ import (
 	"folksart-be/backend-golang/internal/domain"
 )
 
-func TestPolicyUsecase_Operations(t *testing.T) {
-	u := NewPolicyUsecase()
+type mockPolicyRepo struct {
+	policies map[string]*domain.Policy
+}
+
+func (m *mockPolicyRepo) GetByID(ctx context.Context, id string) (*domain.Policy, error) {
+	if p, ok := m.policies[id]; ok {
+		return p, nil
+	}
+	return nil, nil
+}
+
+func (m *mockPolicyRepo) List(ctx context.Context, tenantID string, activeOnly bool) ([]domain.Policy, error) {
+	var list []domain.Policy
+	for _, p := range m.policies {
+		list = append(list, *p)
+	}
+	return list, nil
+}
+
+func (m *mockPolicyRepo) Store(ctx context.Context, policy *domain.Policy) error {
+	m.policies[policy.ID] = policy
+	return nil
+}
+
+func (m *mockPolicyRepo) Update(ctx context.Context, policy *domain.Policy) error {
+	m.policies[policy.ID] = policy
+	return nil
+}
+
+func (m *mockPolicyRepo) Delete(ctx context.Context, id string) error {
+	delete(m.policies, id)
+	return nil
+}
+
+func TestPolicyUsecaseEvaluate(t *testing.T) {
+	policyRepo := &mockPolicyRepo{policies: make(map[string]*domain.Policy)}
+	userRepo := &mockUserRepo{
+		users: map[string]*domain.IAMUser{
+			"usr-admin": {ID: "usr-admin", Role: "Administrator", Status: "Active"},
+			"usr-banned": {ID: "usr-banned", Role: "End User", Status: "Banned"},
+			"usr-risky":  {ID: "usr-risky", Role: "End User", Status: "Active", RiskScore: 85},
+			"usr-safe":   {ID: "usr-safe", Role: "End User", Status: "Active", RiskScore: 10},
+		},
+	}
+	u := NewPolicyUsecase(policyRepo, userRepo)
 	ctx := context.Background()
 
-	policies, err := u.ListPolicies(ctx)
-	if err != nil || policies == nil {
-		t.Errorf("expected policies slice, got err: %v", err)
+	tests := []struct {
+		name             string
+		userID           string
+		resource         string
+		action           string
+		expectedDecision string
+	}{
+		{"Administrator superuser allow", "usr-admin", "finance:records", "read", "allow"},
+		{"Banned user deny", "usr-banned", "directory:users", "read", "deny"},
+		{"High risk finance access deny", "usr-risky", "finance:payroll", "read", "deny"},
+		{"Standard low risk access allow", "usr-safe", "portal:dashboard", "read", "allow"},
 	}
 
-	newPol, err := u.CreatePolicy(ctx, domain.Policy{Name: "No-Access-On-Weekends"})
-	if err != nil || newPol.ID != "pol-123" {
-		t.Errorf("expected policy created with id pol-123, got %v", newPol)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := u.Evaluate(ctx, tt.userID, tt.resource, tt.action)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if res.Decision != tt.expectedDecision {
+				t.Errorf("expected decision %s, got %s", tt.expectedDecision, res.Decision)
+			}
+		})
+	}
+}
+
+func TestPolicyUsecaseCRUD(t *testing.T) {
+	policyRepo := &mockPolicyRepo{policies: make(map[string]*domain.Policy)}
+	userRepo := &mockUserRepo{users: make(map[string]*domain.IAMUser)}
+	u := NewPolicyUsecase(policyRepo, userRepo)
+	ctx := context.Background()
+
+	p, err := u.CreatePolicy(ctx, domain.Policy{
+		Name:            "Finance Policy",
+		ResourcePattern: "finance:*",
+		ActionPattern:   "read",
+	})
+	if err != nil || p == nil {
+		t.Fatalf("unexpected error creating policy: %v", err)
 	}
 
-	updated, err := u.UpdatePolicy(ctx, "pol-123", domain.Policy{Name: "Updated-Policy"})
-	if err != nil || updated.Name != "Updated-Policy" {
-		t.Errorf("expected policy updated, got %v", updated)
+	list, err := u.ListPolicies(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("expected 1 policy, got %d", len(list))
 	}
 
-	if err := u.DeletePolicy(ctx, "pol-123"); err != nil {
-		t.Errorf("expected nil error on delete, got %v", err)
+	p.Name = "Updated Finance Policy"
+	updated, err := u.UpdatePolicy(ctx, p.ID, *p)
+	if err != nil || updated.Name != "Updated Finance Policy" {
+		t.Errorf("failed to update policy: %v", err)
 	}
 
-	eval, err := u.Evaluate(ctx, "usr-1", "report", "read")
-	if err != nil || eval.Decision != "allow" {
-		t.Errorf("expected evaluation decision allow, got %v", eval)
+	if err := u.DeletePolicy(ctx, p.ID); err != nil {
+		t.Errorf("failed to delete policy: %v", err)
 	}
 }

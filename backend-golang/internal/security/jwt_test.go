@@ -25,7 +25,7 @@ func TestJWTGenerateAndValidate(t *testing.T) {
 	// Set custom secret
 	config.AppConfig.JWTSecretKey = "super-secret-key-for-testing"
 
-	tokenStr, err := GenerateToken("usr-admin", "Administrator")
+	tokenStr, err := GenerateToken("usr-admin", "Administrator", "Verified")
 	if err != nil {
 		t.Fatalf("unexpected error generating token: %v", err)
 	}
@@ -42,6 +42,9 @@ func TestJWTGenerateAndValidate(t *testing.T) {
 	}
 	if claims.Role != "Administrator" {
 		t.Errorf("expected Role Administrator, got %s", claims.Role)
+	}
+	if claims.KYCStatus != "Verified" {
+		t.Errorf("expected KYCStatus Verified, got %s", claims.KYCStatus)
 	}
 
 	_, err = ValidateToken("invalid.token.string")

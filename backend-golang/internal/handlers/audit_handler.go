@@ -34,12 +34,16 @@ func (h *AuditHandler) ListAuditLogs(c *fiber.Ctx) error {
 	logDtos := make([]dto.AuditLogResponse, 0)
 	for _, l := range logs {
 		logDtos = append(logDtos, dto.AuditLogResponse{
-			ID:        l.ID,
-			Timestamp: l.Timestamp.Format("2006-01-02 15:04:05"),
-			Actor:     l.Actor,
-			Action:    l.Action,
-			Target:    l.Target,
-			Severity:  l.Severity,
+			ID:           l.ID,
+			Timestamp:    l.Timestamp.Format("2006-01-02 15:04:05"),
+			ActorID:      l.ActorID,
+			Actor:        l.ActorUsername,
+			Action:       l.Action,
+			Target:       l.TargetResource,
+			Severity:     l.Severity,
+			IPAddress:    l.IPAddress,
+			PreviousHash: l.PreviousHash,
+			CurrentHash:  l.CurrentHash,
 		})
 	}
 
@@ -55,28 +59,36 @@ func (h *AuditHandler) CreateLog(c *fiber.Ctx) error {
 		return httputil.WriteErrorResponse(c, err)
 	}
 
-	newLog, err := h.auditUsecase.RecordAction(c.Context(), req.Actor, req.Action, req.Target, req.Severity)
+	actorID := req.ActorID
+	if actorID == "" {
+		actorID = req.Actor
+	}
+
+	newLog, err := h.auditUsecase.RecordAction(c.Context(), actorID, req.Actor, req.Action, req.Target, req.Severity, c.IP())
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}
 
 	res := dto.AuditLogResponse{
-		ID:        newLog.ID,
-		Timestamp: newLog.Timestamp.Format("2006-01-02 15:04:05"),
-		Actor:     newLog.Actor,
-		Action:    newLog.Action,
-		Target:    newLog.Target,
-		Severity:  newLog.Severity,
+		ID:           newLog.ID,
+		Timestamp:    newLog.Timestamp.Format("2006-01-02 15:04:05"),
+		ActorID:      newLog.ActorID,
+		Actor:        newLog.ActorUsername,
+		Action:       newLog.Action,
+		Target:       newLog.TargetResource,
+		Severity:     newLog.Severity,
+		IPAddress:    newLog.IPAddress,
+		PreviousHash: newLog.PreviousHash,
+		CurrentHash:  newLog.CurrentHash,
 	}
 
 	return httputil.WriteSuccessResponse(c, "Audit log created successfully", res, nil)
 }
 
 func (h *AuditHandler) SignLogs(c *fiber.Ctx) error {
-	return httputil.WriteSuccessResponse(c, "Logs signed successfully", map[string]interface{}{
-		"signed_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
-		"algorithm":    "RS256",
-		"checksum":     "sha256:a1b2c3d4e5f6...",
-		"signed_at":    "2025-06-10T14:00:00Z",
-	}, nil)
+	res, err := h.auditUsecase.SignAndVerifyLogs(c.Context())
+	if err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	return httputil.WriteSuccessResponse(c, "Audit logs verified and signed successfully", res, nil)
 }

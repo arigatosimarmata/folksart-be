@@ -29,7 +29,11 @@ func (h *KYCHandler) Submit(c *fiber.Ctx) error {
 	domainDocs := make([]domain.KYCDocument, 0)
 	for _, d := range reqDocs {
 		domainDocs = append(domainDocs, domain.KYCDocument{
-			Type: d.Type,
+			DocType:    d.DocType,
+			FileName:   d.FileName,
+			MimeType:   d.MimeType,
+			FileSize:   d.FileSize,
+			SHA256Hash: d.SHA256Hash,
 		})
 	}
 
@@ -75,7 +79,11 @@ func (h *KYCHandler) Review(c *fiber.Ctx) error {
 }
 
 func (h *KYCHandler) UploadToken(c *fiber.Ctx) error {
-	resp, err := h.usecase.IssueUploadToken(c.Context(), "usr_current")
+	userID := c.Params("id")
+	if userID == "" {
+		userID = "usr_current"
+	}
+	resp, err := h.usecase.IssueUploadToken(c.Context(), userID)
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}
@@ -103,9 +111,13 @@ func mapKYCStatusToDTO(s *domain.KYCStatus) dto.KYCStatusResponse {
 
 	for _, d := range s.Documents {
 		res.Documents = append(res.Documents, dto.KYCDocumentDTO{
-			Type:       d.Type,
-			Status:     d.Status,
-			UploadedAt: d.UploadedAt.Format("2006-01-02 15:04:05"),
+			ID:         d.ID,
+			DocType:    d.DocType,
+			FileName:   d.FileName,
+			MimeType:   d.MimeType,
+			FileSize:   d.FileSize,
+			SHA256Hash: d.SHA256Hash,
+			CreatedAt:  d.CreatedAt.Format("2006-01-02 15:04:05"),
 		})
 	}
 

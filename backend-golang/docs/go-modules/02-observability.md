@@ -12,30 +12,29 @@
 
 **Default Log Configuration**
 
-- **Storage location**: logs must be written to a `logs/` directory located exactly where the application binary is executed (i.e., `./logs`). The application must auto-create this directory on startup if it doesn't exist (`os.MkdirAll("logs", 0755)`).
-- **File naming convention**: `{app-name}-{yyyy-mm-dd}.log` (e.g., `base-project-2026-06-21.log`), where `app-name` is read from config/env (`APP_NAME`).
-- **Rotation policy**: daily rotation with a default 21-day retention, implemented via [`lumberjack`](https://github.com/natefinch/lumberjack) (`MaxAge: 21`) or an equivalent rolling-file writer. Rotation settings should be exposed via config so derivative projects can override the retention window.
-- **Configurable Dual output (stdout + file)**: the logger defaults to writing to both stdout and the rotating log file simultaneously. However, this **must be configurable (parameterized)** so file output or stdout can be independently disabled if not needed (e.g., in environments where stdout alone is sufficient and disk writes are undesirable).
+- Initialize the injected Zap logger at the command boundary and close it after request/job producers drain. Bridge existing standard-library logs within that command; do not install a global Zap logger.
+- **Outputs**: stdout and file output default to enabled. Set `LOG_TO_FILE=false` for containers with runtime-managed retention. At least one output must remain enabled. Invalid logging levels, booleans, or enabled file settings fail startup.
+- **Storage**: `LOG_DIRECTORY` defaults to `./logs` relative to the process working directory. Missing directories are created with mode `0700`; newly created files use `0600`. Existing directory permissions are preserved. Restrict write access to the service owner.
+- **Names**: active files are `{APP_NAME}-{yyyy-mm-dd}.log` in the process's local timezone. The owned rolling writer closes the previous day's sink and opens the new day on each write or maintenance tick, including idle periods. It replaces the previous startup-date-only lumberjack configuration, which did not implement daily rotation.
+- **Size rotation**: `LOG_MAX_SIZE_MB=100` bounds each active file. A write that would exceed it closes the sink and archives it as `{APP_NAME}-{yyyy-mm-dd}T{hh-mm-ss}.{nanoseconds}.log`, then opens a new daily sink. Individual entries exceeding the limit are rejected and reported; archives are never overwritten on name collisions.
+- **Housekeeping**: run once at startup and every `LOG_MAINTENANCE_INTERVAL` (default `1m`, range `1s`–`24h`), even without traffic. Retain at most `LOG_MAX_BACKUPS=30` archives and remove archives older than `LOG_RETENTION_DAYS=21` based on encoded timestamps. Age is elapsed 24-hour periods, not calendar-day arithmetic. Both limits must be positive; zero does not mean unlimited. Supported ranges: size `1`–`1048576` MiB, backup count `1`–`1000000`, retention `1`–`36500` days.
+- **Compression**: `LOG_COMPRESS=true` compresses retained, closed archives after deleting expired/excess archives. The source is preserved if compression fails, and each operation removes only its own temporary file. Existing compressed files are never overwritten. Interrupted-process `.gz.tmp` files are preserved for operator inspection rather than deleted blindly.
+- **Ownership**: a persistent `{APP_NAME}.lock` file uses an advisory exclusive lock for Linux/macOS. A second cooperating process targeting the same stream fails startup. Scheduler and migration commands append `-scheduler` and `-migrate` to the stream name. Other replicas need separate directories or names. Do not unlink ownership lock files or independently rotate/clean the same stream using logrotate, cron scripts, or another logger.
+- **Cleanup scope**: process only exact daily/size-archive names for that stream, including `.log.gz`. Skip the current day's daily file, future timestamps, non-regular files, symlinks, and hard links to the active sink. Previous date-only logs and the old lumberjack `{APP_NAME}-{startup-day}-{rotation-timestamp}.log[.gz]` format remain eligible. Stop old application versions before starting the new owner; legacy writers did not acquire the ownership lock.
+- **Capacity**: the size threshold applies per file. Backup cleanup occurs on maintenance ticks, so bursts may temporarily exceed the backup count. Budget disk space for the active file, retained archives, archives created between ticks, compression workspace, and all instances; these settings are not a hard total-disk quota.
+- **Failures**: write errors go to Zap's independent stderr error sink. Rotation, reopen, deletion, and compression errors are surfaced; maintenance failures go directly to stderr and are retried on the next scheduled tick. Recovery does not delete or truncate unrelated logs.
+- **Shutdown**: stop producers and drain requests/jobs, then stop/join the logging maintenance worker, sync the sink, close its descriptor, and release ownership. Command failures return to the entrypoint so cleanup can run before process exit. Abrupt process termination cannot guarantee flushing.
+- **Git exclusion**: runtime logs stay under the ignored `logs/` directory. Execution/activity records belong in the separately ignored root `storage/` directory.
 
-```go
-logFile := &lumberjack.Logger{
-    Filename: fmt.Sprintf("logs/%s-%s.log", appName, time.Now().Format("2006-01-02")),
-    MaxAge:   21, // days
-    Compress: true,
-}
+**Open-deleted file recovery**
 
-var cores []zapcore.Core
-if config.LogToStdout {
-    cores = append(cores, zapcore.NewCore(encoder, zapcore.AddSync(os.Stdout), level))
-}
-if config.LogToFile {
-    cores = append(cores, zapcore.NewCore(encoder, zapcore.AddSync(logFile), level))
-}
+Before each write and maintenance tick, compare the active pathname with the held descriptor. If the file was removed or replaced, close the old descriptor before reopening the daily path; if reopen fails, report the error and retry on the next operation. This prevents the application from continuing indefinitely to write into an unlinked file. It does not close descriptors owned by external readers or collectors.
 
-logger := zap.New(zapcore.NewTee(cores...))
-```
+When disk usage remains high after housekeeping, diagnose the owning processes and open-deleted descriptors. On Linux, read-only checks such as `lsof +L1`, targeted `/proc/<pid>/fd` inspection, and `df`/`du` on the same filesystem help investigate. A `df`/`du` difference alone is not proof of a ghost file. Coordinate the collector/service's supported reopen or graceful restart, then verify descriptor release, writes to the intended file, and filesystem usage. Do not truncate descriptors or delete logs as unsolicited recovery. Collectors must tolerate rotation/compression and finish reading archives before removal when delivery guarantees require it.
 
-- **Git exclusion**: add `logs/` to `.gitignore` at the project root so log files are never committed. A `.gitkeep` (or equivalent placeholder) can be added inside `logs/` if the folder itself needs to exist in version control while its contents stay ignored.
+**Verification**
+
+Use isolated temporary directories to test deleted/replaced active files, failed reopen followed by recovery, day changes without traffic, size rotation, ownership conflicts, retention exclusions, compression failures, concurrent writes, and worker shutdown. Run race checks for concurrent lifecycle changes. Verify the old application descriptor is closed and new writes reach the new sink; do not assert exact free-space changes on a shared filesystem.
 
 ---
 
@@ -44,7 +43,7 @@ To trace a single request end-to-end — across application logs, query debug lo
 
 **Generation & propagation**
 - Generate a request-id at the outermost entry point: HTTP middleware for the handler layer, or at the root command for CLI/worker entry points (7.13). Use a UUID (`google/uuid`, v4 or v7) or a sortable ID (`ulid`) — v7/ULID is preferable since it's time-sortable, making log inspection easier.
-- If the request arrives with an existing `X-Request-ID` header (e.g., propagated from an upstream gateway/load balancer), reuse it instead of generating a new one — otherwise generate fresh.
+- If the request arrives with an existing `X-Request-ID` header (e.g., propagated from an upstream gateway/load balancer), reuse it when it contains 1–128 ASCII letters, digits, dots, underscores, or hyphens; otherwise generate a fresh UUID.
 - Store the request-id in `context.Context` via the `ctxutil` helper from 7.5, immediately after generation, so it's available to every downstream usecase/repository call without needing to be passed explicitly as a function argument.
 - Echo the request-id back in the response header (`X-Request-ID`) so clients can reference it when reporting issues.
 

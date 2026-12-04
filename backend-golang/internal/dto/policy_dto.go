@@ -1,23 +1,27 @@
 package dto
 
 type PolicyResponse struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	Description string      `json:"description"`
-	Condition   interface{} `json:"condition"`
-	Action      string      `json:"action"`
-	Priority    int         `json:"priority"`
-	Active      bool        `json:"active"`
-	CreatedAt   string      `json:"createdAt"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	Effect          string `json:"effect"`
+	ResourcePattern string `json:"resourcePattern"`
+	ActionPattern   string `json:"actionPattern"`
+	CELExpression   string `json:"celExpression,omitempty"`
+	Priority        int    `json:"priority"`
+	IsActive        bool   `json:"isActive"`
+	CreatedAt       string `json:"createdAt"`
 }
 
 type CreatePolicyRequest struct {
-	Name        string      `json:"name" validate:"required"`
-	Description string      `json:"description"`
-	Condition   interface{} `json:"condition"`
-	Action      string      `json:"action" validate:"required"`
-	Priority    int         `json:"priority"`
-	Active      bool        `json:"active"`
+	Name            string `json:"name" validate:"required"`
+	Description     string `json:"description"`
+	Effect          string `json:"effect"`
+	ResourcePattern string `json:"resourcePattern" validate:"required"`
+	ActionPattern   string `json:"actionPattern" validate:"required"`
+	CELExpression   string `json:"celExpression"`
+	Priority        int    `json:"priority"`
+	IsActive        bool   `json:"isActive"`
 }
 
 type PolicyEvaluationResponse struct {
@@ -25,6 +29,7 @@ type PolicyEvaluationResponse struct {
 	Resource      string          `json:"resource"`
 	Action        string          `json:"action"`
 	Decision      string          `json:"decision"`
+	Reason        string          `json:"reason,omitempty"`
 	MatchedPolicy *PolicyResponse `json:"matchedPolicy,omitempty"`
 }
 

@@ -1,10 +1,11 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 
-	"github.com/spf13/cobra"
 	"folksart-be/backend-golang/config"
+	"github.com/spf13/cobra"
 )
 
 var rootCmd = &cobra.Command{
@@ -14,7 +15,10 @@ var rootCmd = &cobra.Command{
 }
 
 func Execute() {
-	config.LoadConfig()
+	if err := config.LoadConfig(); err != nil {
+		fmt.Fprintf(os.Stderr, "[CONFIG] %v\n", err)
+		os.Exit(1)
+	}
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}

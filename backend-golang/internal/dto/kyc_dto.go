@@ -1,9 +1,13 @@
 package dto
 
 type KYCDocumentDTO struct {
-	Type       string `json:"type"`
-	Status     string `json:"status"`
-	UploadedAt string `json:"uploadedAt"`
+	ID         string `json:"id,omitempty"`
+	DocType    string `json:"docType"`
+	FileName   string `json:"fileName,omitempty"`
+	MimeType   string `json:"mimeType,omitempty"`
+	FileSize   int64  `json:"fileSize,omitempty"`
+	SHA256Hash string `json:"sha256Hash,omitempty"`
+	CreatedAt  string `json:"createdAt,omitempty"`
 }
 
 type KYCStatusResponse struct {

@@ -6,23 +6,32 @@ import (
 )
 
 type NotificationRule struct {
-	ID        string
-	Name      string
-	Trigger   string
-	Severity  string
-	Channels  []string
-	Active    bool
-	CreatedAt time.Time
+	ID                string
+	EventName         string
+	Severity          string
+	Channel           string // EMAIL, SMS, WEBHOOK
+	RecipientTemplate string
+	IsActive          bool
+	CreatedAt         time.Time
 }
 
 type Notification struct {
 	ID        string
-	Type      string
+	UserID    string
 	Title     string
-	Body      string
-	Severity  string
-	Read      bool
+	Message   string
+	Channel   string
+	Status    string // QUEUED, SENT, FAILED
+	ReadAt    *time.Time
 	CreatedAt time.Time
+}
+
+type NotificationRepository interface {
+	ListRules(ctx context.Context) ([]NotificationRule, error)
+	StoreRule(ctx context.Context, rule *NotificationRule) error
+	ListNotificationsByUserID(ctx context.Context, userID string) ([]Notification, error)
+	StoreNotification(ctx context.Context, notif *Notification) error
+	MarkAsRead(ctx context.Context, id string) error
 }
 
 type NotificationUsecase interface {

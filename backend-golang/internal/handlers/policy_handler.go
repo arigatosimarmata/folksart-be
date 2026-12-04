@@ -35,13 +35,20 @@ func (h *PolicyHandler) Create(c *fiber.Ctx) error {
 		return httputil.WriteErrorResponse(c, err)
 	}
 
+	effect := "allow"
+	if req.Effect != "" {
+		effect = req.Effect
+	}
+
 	resp, err := h.usecase.CreatePolicy(c.Context(), domain.Policy{
-		Name:        req.Name,
-		Description: req.Description,
-		Condition:   req.Condition,
-		Action:      req.Action,
-		Priority:    req.Priority,
-		Active:      req.Active,
+		Name:            req.Name,
+		Description:     req.Description,
+		Effect:          effect,
+		ResourcePattern: req.ResourcePattern,
+		ActionPattern:   req.ActionPattern,
+		CELExpression:   req.CELExpression,
+		Priority:        req.Priority,
+		IsActive:        req.IsActive,
 	})
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
@@ -62,12 +69,14 @@ func (h *PolicyHandler) Update(c *fiber.Ctx) error {
 	}
 
 	resp, err := h.usecase.UpdatePolicy(c.Context(), id, domain.Policy{
-		Name:        req.Name,
-		Description: req.Description,
-		Condition:   req.Condition,
-		Action:      req.Action,
-		Priority:    req.Priority,
-		Active:      req.Active,
+		Name:            req.Name,
+		Description:     req.Description,
+		Effect:          req.Effect,
+		ResourcePattern: req.ResourcePattern,
+		ActionPattern:   req.ActionPattern,
+		CELExpression:   req.CELExpression,
+		Priority:        req.Priority,
+		IsActive:        req.IsActive,
 	})
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
@@ -106,6 +115,7 @@ func (h *PolicyHandler) Evaluate(c *fiber.Ctx) error {
 		Resource: resp.Resource,
 		Action:   resp.Action,
 		Decision: resp.Decision,
+		Reason:   resp.Reason,
 	}
 
 	if resp.MatchedPolicy != nil {
@@ -118,13 +128,15 @@ func (h *PolicyHandler) Evaluate(c *fiber.Ctx) error {
 
 func mapPolicyToDTO(p domain.Policy) dto.PolicyResponse {
 	return dto.PolicyResponse{
-		ID:          p.ID,
-		Name:        p.Name,
-		Description: p.Description,
-		Condition:   p.Condition,
-		Action:      p.Action,
-		Priority:    p.Priority,
-		Active:      p.Active,
-		CreatedAt:   p.CreatedAt.Format("2006-01-02 15:04:05"),
+		ID:              p.ID,
+		Name:            p.Name,
+		Description:     p.Description,
+		Effect:          p.Effect,
+		ResourcePattern: p.ResourcePattern,
+		ActionPattern:   p.ActionPattern,
+		CELExpression:   p.CELExpression,
+		Priority:        p.Priority,
+		IsActive:        p.IsActive,
+		CreatedAt:       p.CreatedAt.Format("2006-01-02 15:04:05"),
 	}
 }

@@ -22,11 +22,10 @@ func (h *AccessRequestHandler) Submit(c *fiber.Ctx) error {
 	}
 
 	resp, err := h.usecase.SubmitRequest(c.Context(), domain.AccessRequest{
-		RequesterID:   req.RequesterID,
-		RequesterName: req.RequesterName,
-		Resource:      req.Resource,
-		AccessLevel:   req.AccessLevel,
-		Justification: req.Justification,
+		UserID:        req.UserID,
+		RoleID:        req.RoleID,
+		Reason:        req.Reason,
+		DurationHours: req.DurationHours,
 	})
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
@@ -91,18 +90,15 @@ func (h *AccessRequestHandler) Reject(c *fiber.Ctx) error {
 func mapARToDTO(r domain.AccessRequest) dto.AccessRequestResponse {
 	res := dto.AccessRequestResponse{
 		ID:            r.ID,
-		RequesterID:   r.RequesterID,
-		RequesterName: r.RequesterName,
-		Resource:      r.Resource,
-		AccessLevel:   r.AccessLevel,
-		Justification: r.Justification,
+		UserID:        r.UserID,
+		UserName:      r.UserName,
+		RoleID:        r.RoleID,
+		RoleName:      r.RoleName,
+		Reason:        r.Reason,
+		DurationHours: r.DurationHours,
 		Status:        r.Status,
+		CurrentStep:   r.CurrentStep,
 		RequestedAt:   r.RequestedAt.Format("2006-01-02 15:04:05"),
-		ApprovedBy:    r.ApprovedBy,
-	}
-	if r.ApprovedAt != nil {
-		t := r.ApprovedAt.Format("2006-01-02 15:04:05")
-		res.ApprovedAt = &t
 	}
 	if r.ExpiresAt != nil {
 		t := r.ExpiresAt.Format("2006-01-02 15:04:05")

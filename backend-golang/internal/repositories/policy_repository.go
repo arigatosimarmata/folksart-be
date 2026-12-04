@@ -1,0 +1,127 @@
+package repositories
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"log"
+
+	"folksart-be/backend-golang/internal/domain"
+)
+
+const policyColumns = "id, name, description, effect, resource_pattern, action_pattern, cel_expression, priority, is_active, tenant_id, created_at, updated_at"
+
+type mysqlPolicyRepository struct {
+	db *sql.DB
+}
+
+// NewPolicyRepository initializes a MySQL-backed PolicyRepository
+func NewPolicyRepository(db *sql.DB) domain.PolicyRepository {
+	return &mysqlPolicyRepository{db: db}
+}
+
+func (r *mysqlPolicyRepository) GetByID(ctx context.Context, id string) (*domain.Policy, error) {
+	query := fmt.Sprintf("SELECT %s FROM iam_policies WHERE id = ?", policyColumns)
+	var p domain.Policy
+	var desc, cel, tenant sql.NullString
+
+	err := r.db.QueryRowContext(ctx, query, id).Scan(
+		&p.ID, &p.Name, &desc, &p.Effect, &p.ResourcePattern,
+		&p.ActionPattern, &cel, &p.Priority, &p.IsActive,
+		&tenant, &p.CreatedAt, &p.UpdatedAt,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get policy: %w", err)
+	}
+
+	p.Description = desc.String
+	p.CELExpression = cel.String
+	p.TenantID = tenant.String
+	return &p, nil
+}
+
+func (r *mysqlPolicyRepository) List(ctx context.Context, tenantID string, activeOnly bool) ([]domain.Policy, error) {
+	query := fmt.Sprintf("SELECT %s FROM iam_policies WHERE (1 = 1)", policyColumns)
+	var args []any
+
+	if tenantID != "" {
+		query += " AND (tenant_id = ? OR tenant_id = 'default')"
+		args = append(args, tenantID)
+	}
+	if activeOnly {
+		query += " AND is_active = TRUE"
+	}
+	query += " ORDER BY priority DESC, created_at DESC"
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list policies: %w", err)
+	}
+	defer rows.Close()
+
+	policies := make([]domain.Policy, 0)
+	for rows.Next() {
+		var p domain.Policy
+		var desc, cel, tenant sql.NullString
+
+		err := rows.Scan(
+			&p.ID, &p.Name, &desc, &p.Effect, &p.ResourcePattern,
+			&p.ActionPattern, &cel, &p.Priority, &p.IsActive,
+			&tenant, &p.CreatedAt, &p.UpdatedAt,
+		)
+		if err == nil {
+			p.Description = desc.String
+			p.CELExpression = cel.String
+			p.TenantID = tenant.String
+			policies = append(policies, p)
+		}
+	}
+	return policies, nil
+}
+
+func (r *mysqlPolicyRepository) Store(ctx context.Context, p *domain.Policy) error {
+	log.Printf("[ALERT QUERY] INSERT into iam_policies for policy: %s (ID: %s)", p.Name, p.ID)
+	query := `INSERT INTO iam_policies (id, name, description, effect, resource_pattern, action_pattern, cel_expression, priority, is_active, tenant_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	
+	executor := getTxOrDB(ctx, r.db)
+	_, err := executor.ExecContext(ctx, query,
+		p.ID, p.Name, p.Description, p.Effect, p.ResourcePattern,
+		p.ActionPattern, p.CELExpression, p.Priority, p.IsActive,
+		p.TenantID, p.CreatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to store policy: %w", err)
+	}
+	return nil
+}
+
+func (r *mysqlPolicyRepository) Update(ctx context.Context, p *domain.Policy) error {
+	log.Printf("[ALERT QUERY] UPDATE iam_policies for policy ID: %s", p.ID)
+	query := `UPDATE iam_policies SET name = ?, description = ?, effect = ?, resource_pattern = ?, action_pattern = ?, cel_expression = ?, priority = ?, is_active = ?, tenant_id = ? WHERE id = ?`
+	
+	executor := getTxOrDB(ctx, r.db)
+	_, err := executor.ExecContext(ctx, query,
+		p.Name, p.Description, p.Effect, p.ResourcePattern,
+		p.ActionPattern, p.CELExpression, p.Priority, p.IsActive,
+		p.TenantID, p.ID,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update policy: %w", err)
+	}
+	return nil
+}
+
+func (r *mysqlPolicyRepository) Delete(ctx context.Context, id string) error {
+	log.Printf("[ALERT QUERY] DELETE from iam_policies for policy ID: %s", id)
+	query := `DELETE FROM iam_policies WHERE id = ?`
+	
+	executor := getTxOrDB(ctx, r.db)
+	_, err := executor.ExecContext(ctx, query, id)
+	if err != nil {
+		return fmt.Errorf("failed to delete policy: %w", err)
+	}
+	return nil
+}

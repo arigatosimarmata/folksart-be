@@ -1,25 +1,24 @@
 package dto
 
 type AccessRequestResponse struct {
-	ID             string  `json:"id"`
-	RequesterID    string  `json:"requesterId"`
-	RequesterName  string  `json:"requesterName"`
-	Resource       string  `json:"resource"`
-	AccessLevel    string  `json:"accessLevel"`
-	Justification  string  `json:"justification"`
-	Status         string  `json:"status"`
-	RequestedAt    string  `json:"requestedAt"`
-	ApprovedBy     *string `json:"approvedBy,omitempty"`
-	ApprovedAt     *string `json:"approvedAt,omitempty"`
-	ExpiresAt      *string `json:"expiresAt,omitempty"`
+	ID            string  `json:"id"`
+	UserID        string  `json:"userId"`
+	UserName      string  `json:"userName"`
+	RoleID        string  `json:"roleId"`
+	RoleName      string  `json:"roleName"`
+	Reason        string  `json:"reason"`
+	DurationHours int     `json:"durationHours"`
+	Status        string  `json:"status"`
+	CurrentStep   string  `json:"currentStep"`
+	RequestedAt   string  `json:"requestedAt"`
+	ExpiresAt     *string `json:"expiresAt,omitempty"`
 }
 
 type CreateAccessRequest struct {
-	RequesterID   string `json:"requesterId" validate:"required"`
-	RequesterName string `json:"requesterName" validate:"required"`
-	Resource      string `json:"resource" validate:"required"`
-	AccessLevel   string `json:"accessLevel" validate:"required"`
-	Justification string `json:"justification"`
+	UserID        string `json:"userId" validate:"required"`
+	RoleID        string `json:"roleId" validate:"required"`
+	Reason        string `json:"reason" validate:"required"`
+	DurationHours int    `json:"durationHours"`
 }
 
 type ApproveAccessRequest struct {
