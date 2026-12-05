@@ -12,17 +12,70 @@ import (
 )
 
 type TenantUsecase struct {
-	tenantRepo   domain.TenantRepository
-	sessionStore domain.SessionStore
-	authZCache   domain.AuthZCache
+	tenantRepo    domain.TenantRepository
+	sessionStore  domain.SessionStore
+	authZCache    domain.AuthZCache
+	protectedSlug string
 }
 
-func NewTenantUsecase(tenantRepo domain.TenantRepository, sessionStore domain.SessionStore, authZCache domain.AuthZCache) *TenantUsecase {
+// NewTenantUsecase builds the tenant usecase. protectedSlug (default consumer tenant) can never be deleted.
+func NewTenantUsecase(tenantRepo domain.TenantRepository, sessionStore domain.SessionStore, authZCache domain.AuthZCache, protectedSlug string) *TenantUsecase {
 	return &TenantUsecase{
-		tenantRepo:   tenantRepo,
-		sessionStore: sessionStore,
-		authZCache:   authZCache,
+		tenantRepo:    tenantRepo,
+		sessionStore:  sessionStore,
+		authZCache:    authZCache,
+		protectedSlug: protectedSlug,
 	}
+}
+
+func (u *TenantUsecase) ListTenants(ctx context.Context, includePurging bool) ([]domain.Tenant, error) {
+	return u.tenantRepo.ListTenants(ctx, includePurging)
+}
+
+func (u *TenantUsecase) UpdateTenant(ctx context.Context, tenantID, name, dataRegion string) (*domain.Tenant, error) {
+	if strings.TrimSpace(name) == "" && strings.TrimSpace(dataRegion) == "" {
+		return nil, fmt.Errorf("%w: name or dataRegion is required", errs.ErrValidation)
+	}
+	t, err := u.GetTenant(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if t.Status == "purging" {
+		return nil, fmt.Errorf("%w: tenant has been deleted", errs.ErrConflict)
+	}
+	if err := u.tenantRepo.UpdateTenantProfile(ctx, tenantID, strings.TrimSpace(name), strings.TrimSpace(dataRegion)); err != nil {
+		return nil, err
+	}
+	return u.GetTenant(ctx, tenantID)
+}
+
+// DeleteTenant soft-deletes a tenant: status becomes "purging" (data erased later by a maintenance job),
+// all sessions are revoked instantly through the tenant kill-switch key, and authz epochs are bumped.
+func (u *TenantUsecase) DeleteTenant(ctx context.Context, tenantID string) error {
+	t, err := u.GetTenant(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if t.Slug == u.protectedSlug {
+		return fmt.Errorf("%w: the default consumer tenant cannot be deleted", errs.ErrForbidden)
+	}
+	if t.Status == "purging" {
+		return nil
+	}
+	newVer, err := u.tenantRepo.UpdateTenantStatus(ctx, tenantID, "purging")
+	if err != nil {
+		return err
+	}
+	if u.sessionStore != nil {
+		if err := u.sessionStore.SetTenantRevoked(ctx, tenantID, "full_tenant", "tenant deleted via API"); err != nil {
+			return fmt.Errorf("%w: revoke tenant sessions: %v", errs.ErrServiceUnavailable, err)
+		}
+		_ = u.sessionStore.SetTenantEpoch(ctx, tenantID, newVer)
+	}
+	if u.authZCache != nil {
+		_ = u.authZCache.PublishInvalidation(ctx, domain.InvalidationEvent{Type: "tenant_kill", ID: tenantID, Version: newVer})
+	}
+	return nil
 }
 
 func (u *TenantUsecase) CreateTenant(ctx context.Context, slug, name, region string, policy map[string]any) (*domain.Tenant, error) {

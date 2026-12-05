@@ -111,3 +111,39 @@ type TokenV1Response struct {
 	SessionID    string        `json:"sessionId,omitempty"`
 	User         *UserResponse `json:"user,omitempty"`
 }
+
+type UpdateTenantRequest struct {
+	Name       string `json:"name"`
+	DataRegion string `json:"dataRegion"`
+}
+
+type TenantResponse struct {
+	ID                 string         `json:"id"`
+	Slug               string         `json:"slug"`
+	Name               string         `json:"name"`
+	Status             string         `json:"status"`
+	DataRegion         string         `json:"dataRegion"`
+	TenantAuthZVersion int64          `json:"tenantAuthzVersion"`
+	SecurityPolicy     map[string]any `json:"securityPolicy,omitempty"`
+	CreatedAt          string         `json:"createdAt"`
+	UpdatedAt          string         `json:"updatedAt"`
+}
+
+type UpdateServiceClientRequest struct {
+	Name               string   `json:"name"`
+	AllowedScopes      []string `json:"allowedScopes"`
+	MTLSCertThumbprint string   `json:"mtlsCertThumbprint"`
+}
+
+// ServiceClientResponse never exposes secret hashes.
+type ServiceClientResponse struct {
+	ClientID           string   `json:"clientId"`
+	TenantID           string   `json:"tenantId"`
+	Name               string   `json:"name"`
+	AllowedScopes      []string `json:"allowedScopes"`
+	MTLSCertThumbprint string   `json:"mtlsCertThumbprint,omitempty"`
+	Status             string   `json:"status"`
+	HasSecondarySecret bool     `json:"hasSecondarySecret"`
+	CreatedAt          string   `json:"createdAt"`
+	UpdatedAt          string   `json:"updatedAt"`
+}

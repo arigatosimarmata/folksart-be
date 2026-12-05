@@ -1,770 +1,2254 @@
 {
   "_type": "export",
   "__export_format": 4,
-  "__export_date": "2026-07-25T11:45:00.000Z",
-  "__export_source": "insomnia.desktop.app:v2023.5.8",
+  "__export_date": "2026-12-05T05:25:00.000Z",
+  "__export_source": "insomnia.desktop.app:v13.5.0",
   "resources": [
     {
-      "_id": "wrk_hybrid_iam",
+      "_id": "wrk_9a777efdbf9d4429a2943b667c40caf4",
       "_type": "workspace",
       "parentId": null,
-      "modified": 1753443900000,
+      "modified": 1796410000000,
       "created": 1721628180000,
-      "name": "Folksart BE - Hybrid IAM & Governance API (CIAM & Workforce)",
-      "description": "Standardized Clean Architecture Identity and Access Management engine supporting internal Workforce and external Customer CIAM identities, with strict camelCase JSON responses, JWT/RBAC protection, and Global Rule Audit Triggering.",
+      "name": "FolksArt IAM - Backend API (CIAM, Workforce & Governance)",
+      "description": "Synchronized with backend-golang/routes/routes.go (Pra-Fase 1 & Fase 1): Health/Metrics, Customer CIAM Opaque Token & 4-Device Limit, Workforce OIDC+PKCE, Tenants CRUD, Service Clients CRUD & Phantom Token Introspection, Users/KYC, Roles, Access Requests, Policies, Audit, Notifications & Reports.",
       "scope": "collection"
     },
     {
-      "_id": "env_base",
+      "_id": "env_aab47338200b4dca9e1f212f597c9470",
       "_type": "environment",
-      "parentId": "wrk_hybrid_iam",
-      "modified": 1753443900000,
+      "parentId": "wrk_9a777efdbf9d4429a2943b667c40caf4",
+      "modified": 1796410000000,
       "created": 1721628180000,
       "name": "Base Environment",
       "data": {
+        "root_url": "http://localhost:8080",
         "base_url": "http://localhost:8080/api/v1",
-        "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJmb2xrc2FydC1pYW0iLCJzdWIiOiJ1c3ItYWRtaW4iLCJyb2xlIjoiQWRtaW5pc3RyYXRvciIsImV4cCI6MTc1MzQ1MDAwMH0.signature_demo_token"
+        "access_token": "REPLACE_WITH_FAT_V1_TOKEN",
+        "refresh_token": "REPLACE_WITH_FRT_V1_TOKEN",
+        "limited_action_token": "REPLACE_WITH_FAT_V1_LIM_TOKEN",
+        "device_id": "dev-insomnia-01",
+        "app_attestation": "dev-attestation-token",
+        "idempotency_key": "0193a810-0000-7000-8000-000000000001",
+        "otp_code": "123456",
+        "totp_code": "123456",
+        "tenant_id": "0193a800-0000-7000-8000-000000000001",
+        "tenant_slug": "folksart_consumer",
+        "service_client_id": "sc_replace_me",
+        "service_client_secret": "REPLACE_WITH_SERVICE_CLIENT_SECRET",
+        "user_id": "REPLACE_WITH_USER_ID",
+        "session_id": "REPLACE_WITH_SESSION_ID",
+        "role_id": "0193a802-0000-7000-8000-000000000001",
+        "ar_id": "REPLACE_WITH_ACCESS_REQUEST_ID",
+        "policy_id": "REPLACE_WITH_POLICY_ID",
+        "sso_provider": "okta",
+        "sso_redirect_uri": "http://localhost:3000/auth/sso/callback",
+        "sso_state": "REPLACE_WITH_STATE",
+        "sso_code": "REPLACE_WITH_AUTH_CODE"
       },
       "dataPropertyOrder": {
-        "&": ["base_url", "access_token"]
+        "&": [
+          "root_url",
+          "base_url",
+          "access_token",
+          "refresh_token",
+          "limited_action_token",
+          "device_id",
+          "app_attestation",
+          "idempotency_key",
+          "otp_code",
+          "totp_code",
+          "tenant_id",
+          "tenant_slug",
+          "service_client_id",
+          "service_client_secret",
+          "user_id",
+          "session_id",
+          "role_id",
+          "ar_id",
+          "policy_id",
+          "sso_provider",
+          "sso_redirect_uri",
+          "sso_state",
+          "sso_code"
+        ]
       },
       "color": null,
       "isPrivate": false,
       "metaSortKey": 1
     },
     {
-      "_id": "fld_auth_ciam",
+      "_id": "fld_fa_health",
       "_type": "request_group",
-      "parentId": "wrk_hybrid_iam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "name": "1. Authentication & CIAM Onboarding",
-      "description": "Public and protected endpoints for workforce and customer identity authentication, session management, and self-service registration.",
+      "parentId": "wrk_9a777efdbf9d4429a2943b667c40caf4",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "name": "1. Health & Observability",
+      "description": "Kubernetes liveness/readiness probes and Prometheus metrics",
       "environment": {},
       "environmentPropertyOrder": null,
-      "metaSortKey": 10
+      "metaSortKey": 100
     },
     {
-      "_id": "fld_users_directory",
-      "_type": "request_group",
-      "parentId": "wrk_hybrid_iam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "name": "2. Identity Directory (Workforce & Customers)",
-      "description": "User lifecycle management. All Update and Delete operations trigger passive Audit Alerts adhering to Global Rules.",
-      "environment": {},
-      "environmentPropertyOrder": null,
-      "metaSortKey": 20
-    },
-    {
-      "_id": "fld_kyc",
-      "_type": "request_group",
-      "parentId": "wrk_hybrid_iam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "name": "3. KYC Identity Verification",
-      "description": "Know Your Customer (KYC) identity review and verification workflow for external CIAM customers and sensitive roles.",
-      "environment": {},
-      "environmentPropertyOrder": null,
-      "metaSortKey": 30
-    },
-    {
-      "_id": "fld_rbac",
-      "_type": "request_group",
-      "parentId": "wrk_hybrid_iam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "name": "4. Roles & Permissions (RBAC)",
-      "description": "Role-Based Access Control and systemic permissions catalog management.",
-      "environment": {},
-      "environmentPropertyOrder": null,
-      "metaSortKey": 40
-    },
-    {
-      "_id": "fld_governance",
-      "_type": "request_group",
-      "parentId": "wrk_hybrid_iam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "name": "5. Access Requests & Approvals",
-      "description": "Workflow for requesting elevated access privileges and administrative review decisions.",
-      "environment": {},
-      "environmentPropertyOrder": null,
-      "metaSortKey": 50
-    },
-    {
-      "_id": "fld_policies",
-      "_type": "request_group",
-      "parentId": "wrk_hybrid_iam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "name": "6. Governance Policy Engine (ABAC)",
-      "description": "Attribute-Based Access Control dynamic rules and evaluation simulator.",
-      "environment": {},
-      "environmentPropertyOrder": null,
-      "metaSortKey": 60
-    },
-    {
-      "_id": "fld_audit",
-      "_type": "request_group",
-      "parentId": "wrk_hybrid_iam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "name": "7. Audit Trails & Cryptographic Signatures",
-      "description": "Immutable auditing history recording every database modification (Global Rule compliance).",
-      "environment": {},
-      "environmentPropertyOrder": null,
-      "metaSortKey": 70
-    },
-    {
-      "_id": "fld_alerts_reports",
-      "_type": "request_group",
-      "parentId": "wrk_hybrid_iam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "name": "8. Notifications, Reports & Inter-Service Token",
-      "description": "Real-time alert notifications, analytical risk trend reporting, and service-to-service internal communication tokens.",
-      "environment": {},
-      "environmentPropertyOrder": null,
-      "metaSortKey": 80
-    },
-
-    {
-      "_id": "req_auth_login",
+      "_id": "req_fa_health_live_root",
       "_type": "request",
-      "parentId": "fld_auth_ciam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/auth/login",
-      "name": "Principal Login (Public)",
-      "description": "Authenticate user with email and password. Returns JWT access token and user profile in strict camelCase JSON format.",
-      "method": "POST",
-      "body": {
-        "mimeType": "application/json",
-        "text": "{\n  \"email\": \"admin@example.com\",\n  \"password\": \"secret123\"\n}"
-      },
+      "parentId": "fld_fa_health",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.root_url }}/health/live",
+      "name": "Liveness Probe (Root)",
+      "description": "Lightweight liveness check",
+      "method": "GET",
+      "body": {},
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "headers": [],
       "authentication": {},
-      "metaSortKey": 10
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_auth_register_ciam",
+      "_id": "req_fa_health_ready_root",
       "_type": "request",
-      "parentId": "fld_auth_ciam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_health",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.root_url }}/health/ready",
+      "name": "Readiness Probe (Root)",
+      "description": "Checks critical MySQL Primary, Redis Session, KMS and degradable AuthZ Cache",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_health_live_v1",
+      "_type": "request",
+      "parentId": "fld_fa_health",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/health/live",
+      "name": "Liveness Probe (API v1)",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_health_ready_v1",
+      "_type": "request",
+      "parentId": "fld_fa_health",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/health/ready",
+      "name": "Readiness Probe (API v1)",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_metrics",
+      "_type": "request",
+      "parentId": "fld_fa_health",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.root_url }}/metrics",
+      "name": "Prometheus Metrics",
+      "description": "Prometheus exposition endpoint",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "fld_fa_auth_ciam",
+      "_type": "request_group",
+      "parentId": "wrk_9a777efdbf9d4429a2943b667c40caf4",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "name": "2. Customer CIAM Auth & Sessions",
+      "description": "Opaque Token (fat_v1_/frt_v1_), 4-Device Lua quota, RTR grace, TOTP MFA, and Contact Change cooling-off",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 200
+    },
+    {
+      "_id": "req_fa_register",
+      "_type": "request",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/auth/register",
-      "name": "Customer CIAM Self-Service Register (Public)",
-      "description": "Onboard a new external customer identity. Automatically designates userType as 'customer', role as 'VerifiedCustomer', tenantId as 'public-ciam', and kycStatus as 'Pending'.",
+      "name": "Register Customer (202 Anti-Enumeration)",
+      "description": "Stores pending_registrations and sends synchronous OTP (stub logs OTP in dev)",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"name\": \"Jane Consumer\",\n  \"email\": \"jane.consumer@domain.com\",\n  \"password\": \"SecurePass99!\",\n  \"phone\": \"+6281234567890\"\n}"
+        "text": "{\n  \"tenantSlug\": \"{{ _.tenant_slug }}\",\n  \"name\": \"Alice Customer\",\n  \"email\": \"alice@folksart.id\",\n  \"phone\": \"+6281234567890\",\n  \"password\": \"Str0ng!Password2026\",\n  \"channel\": \"email\",\n  \"acceptTos\": true,\n  \"tosVersion\": \"2026-12\"\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-Device-Id",
+          "value": "{{ _.device_id }}"
+        },
+        {
+          "name": "X-App-Attestation",
+          "value": "{{ _.app_attestation }}"
+        }
+      ],
       "authentication": {},
-      "metaSortKey": 20
+      "metaSortKey": 600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_auth_me",
+      "_id": "req_fa_register_verify",
       "_type": "request",
-      "parentId": "fld_auth_ciam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/auth/me",
-      "name": "Get Current Principal Profile (Me)",
-      "description": "Retrieve identity details of the currently authenticated JWT bearer token.",
-      "method": "GET",
-      "body": {},
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/register/verify",
+      "name": "Verify Registration OTP",
+      "description": "Verifies OTP + X-Device-Id atomically via UnitOfWork and issues fat_v1_/frt_v1_",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenantSlug\": \"{{ _.tenant_slug }}\",\n  \"contact\": \"alice@folksart.id\",\n  \"otpCode\": \"{{ _.otp_code }}\",\n  \"deviceName\": \"Insomnia Desktop\",\n  \"deviceType\": \"desktop\"\n}"
+      },
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 30
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-Device-Id",
+          "value": "{{ _.device_id }}"
+        },
+        {
+          "name": "Idempotency-Key",
+          "value": "{{ _.idempotency_key }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 700,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_auth_sessions",
+      "_id": "req_fa_login",
       "_type": "request",
-      "parentId": "fld_auth_ciam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/sessions",
-      "name": "List Active Principal Sessions",
-      "description": "List all device sessions and IP addresses currently authenticated for the principal.",
-      "method": "GET",
-      "body": {},
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/login",
+      "name": "Login CIAM (4-Device Limit)",
+      "description": "Returns 200 with fat_v1_/frt_v1_ or 409 MAX_DEVICES_REACHED with limited_action_token",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenantSlug\": \"{{ _.tenant_slug }}\",\n  \"identifier\": \"alice@folksart.id\",\n  \"password\": \"Str0ng!Password2026\",\n  \"totpCode\": \"\",\n  \"deviceName\": \"Insomnia Desktop\",\n  \"deviceType\": \"desktop\"\n}"
+      },
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 40
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-Device-Id",
+          "value": "{{ _.device_id }}"
+        },
+        {
+          "name": "X-App-Attestation",
+          "value": "{{ _.app_attestation }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 800,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_auth_logout",
+      "_id": "req_fa_refresh",
       "_type": "request",
-      "parentId": "fld_auth_ciam",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/refresh",
+      "name": "Refresh Token (RTR + Grace Window)",
+      "description": "Rotates refresh token; replay within 10s same device hits grace window; reuse outside revokes family",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"refreshToken\": \"{{ _.refresh_token }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-Device-Id",
+          "value": "{{ _.device_id }}"
+        },
+        {
+          "name": "X-App-Attestation",
+          "value": "{{ _.app_attestation }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 900,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_logout",
+      "_type": "request",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/auth/logout",
-      "name": "Logout & Invalidate Session",
-      "description": "Terminate the current active JWT token session.",
+      "name": "Logout",
+      "description": "",
       "method": "POST",
       "body": {},
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 50
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 1000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
-
     {
-      "_id": "req_users_list",
+      "_id": "req_fa_me",
       "_type": "request",
-      "parentId": "fld_users_directory",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/users",
-      "name": "List Directory Users (Filtered & Paginated)",
-      "description": "Query identity directory across workforce and customer accounts. Supports pagination and filtering.",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/me",
+      "name": "Get Current Profile (/auth/me)",
+      "description": "",
       "method": "GET",
       "body": {},
-      "parameters": [
-        { "name": "search", "value": "Doe", "disabled": true },
-        { "name": "role", "value": "Administrator", "disabled": true },
-        { "name": "status", "value": "Active", "disabled": true },
-        { "name": "department", "value": "Security Operations", "disabled": true },
-        { "name": "userType", "value": "workforce", "disabled": true },
-        { "name": "tenantId", "value": "internal-org", "disabled": true },
-        { "name": "page", "value": "1" },
-        { "name": "limit", "value": "10" }
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
       ],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 10
+      "authentication": {},
+      "metaSortKey": 1100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_users_enroll",
+      "_id": "req_fa_sessions_list",
       "_type": "request",
-      "parentId": "fld_users_directory",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/users",
-      "name": "Enroll Workforce Principal (RBAC: Admin)",
-      "description": "Administrative endpoint to provision internal corporate employee accounts (userType: 'workforce'). Requires Administrator role.",
-      "method": "POST",
-      "body": {
-        "mimeType": "application/json",
-        "text": "{\n  \"name\": \"John Security Doe\",\n  \"email\": \"john.doe@corporate.local\",\n  \"role\": \"Analyst\",\n  \"department\": \"Security Operations\",\n  \"operator\": \"usr-admin-01\"\n}"
-      },
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/sessions",
+      "name": "List Active Sessions (Full or Limited Token)",
+      "description": "Accepts fat_v1_ or limited_action_token (fat_v1_lim_)",
+      "method": "GET",
+      "body": {},
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 20
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 1200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_users_update",
+      "_id": "req_fa_sessions_revoke",
       "_type": "request",
-      "parentId": "fld_users_directory",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/users/usr_12345",
-      "name": "Patch Principal Attributes [Alert Triggered]",
-      "description": "Modify user status, KYC status, risk score, or MFA settings. GLOBAL RULE: Any update operation immediately logs an Audit Alert.",
-      "method": "PATCH",
-      "body": {
-        "mimeType": "application/json",
-        "text": "{\n  \"status\": \"Active\",\n  \"kycStatus\": \"Verified\",\n  \"riskScore\": 15,\n  \"mfaEnabled\": true,\n  \"operator\": \"usr-admin-01\"\n}"
-      },
-      "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 30
-    },
-    {
-      "_id": "req_users_delete",
-      "_type": "request",
-      "parentId": "fld_users_directory",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/users/usr_12345",
-      "name": "Decommission Principal (RBAC: Admin) [Alert Triggered]",
-      "description": "Remove a user identity from active directory. Requires Administrator role. GLOBAL RULE: Deletion triggers high-severity Audit Alert.",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/sessions/{{ _.session_id }}",
+      "name": "Revoke Device Session",
+      "description": "Revokes target session in MySQL + Redis slot",
       "method": "DELETE",
       "body": {},
-      "parameters": [
-        { "name": "operator", "value": "usr-admin-01", "description": "ID of operator performing decommission" }
-      ],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 40
-    },
-
-    {
-      "_id": "req_kyc_status",
-      "_type": "request",
-      "parentId": "fld_kyc",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/users/usr_12345/kyc",
-      "name": "Get Principal KYC Status",
-      "description": "Check current identity verification document check state.",
-      "method": "GET",
-      "body": {},
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 10
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 1300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_kyc_submit",
+      "_id": "req_fa_pwd_forgot",
       "_type": "request",
-      "parentId": "fld_kyc",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/users/usr_12345/kyc",
-      "name": "Submit KYC Documentation (Customer)",
-      "description": "Submit identity identification documents for review.",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/password/forgot",
+      "name": "Forgot Password (202 Anti-Enumeration)",
+      "description": "",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"documentType\": \"NATIONAL_ID\",\n  \"documentNumber\": \"ID-3321098817260002\",\n  \"submittedBy\": \"usr_12345\"\n}"
+        "text": "{\n  \"tenantSlug\": \"{{ _.tenant_slug }}\",\n  \"email\": \"alice@folksart.id\"\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 20
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 1400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_kyc_review",
+      "_id": "req_fa_pwd_reset",
       "_type": "request",
-      "parentId": "fld_kyc",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/users/usr_12345/kyc",
-      "name": "Review & Validate KYC (RBAC: Admin) [Alert Triggered]",
-      "description": "Approve or reject customer identity document submissions. Requires Administrator role.",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/password/reset",
+      "name": "Reset Password (OTP + Cooling-Off 24h)",
+      "description": "",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"alice@folksart.id\",\n  \"otpCode\": \"{{ _.otp_code }}\",\n  \"newPassword\": \"NewStr0ng!Password2026\",\n  \"totpCode\": \"\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 1500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_pwd_change",
+      "_type": "request",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/password/change",
+      "name": "Change Password (Cooling-Off Guarded)",
+      "description": "",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"currentPassword\": \"Str0ng!Password2026\",\n  \"newPassword\": \"NewStr0ng!Password2026\",\n  \"totpCode\": \"\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 1600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_mfa_enroll",
+      "_type": "request",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/mfa/enroll",
+      "name": "Enroll TOTP MFA",
+      "description": "",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 1700,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_mfa_verify",
+      "_type": "request",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/mfa/verify",
+      "name": "Verify & Activate TOTP MFA",
+      "description": "",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"code\": \"{{ _.totp_code }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 1800,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_contact_req",
+      "_type": "request",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/contact/change/request",
+      "name": "Request Contact Change (202)",
+      "description": "",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"channel\": \"email\",\n  \"newValue\": \"alice.new@folksart.id\",\n  \"currentPassword\": \"Str0ng!Password2026\",\n  \"totpCode\": \"\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 1900,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_contact_ver",
+      "_type": "request",
+      "parentId": "fld_fa_auth_ciam",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/contact/change/verify",
+      "name": "Verify Contact Change (Sets 24h Cooling-Off)",
+      "description": "",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"channel\": \"email\",\n  \"otpCode\": \"{{ _.otp_code }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 2000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "fld_fa_sso",
+      "_type": "request_group",
+      "parentId": "wrk_9a777efdbf9d4429a2943b667c40caf4",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "name": "3. Workforce SSO (OIDC + PKCE)",
+      "description": "Workforce federation without stored passwords (ADR-001 / ADR-006)",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 300
+    },
+    {
+      "_id": "req_fa_sso_auth",
+      "_type": "request",
+      "parentId": "fld_fa_sso",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/sso/{{ _.sso_provider }}/authorize",
+      "name": "OIDC Authorize URL (PKCE S256)",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "tenant",
+          "value": "{{ _.tenant_slug }}"
+        },
+        {
+          "name": "redirect_uri",
+          "value": "{{ _.sso_redirect_uri }}"
+        }
+      ],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 2100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_sso_cb",
+      "_type": "request",
+      "parentId": "fld_fa_sso",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/auth/sso/{{ _.sso_provider }}/callback",
+      "name": "OIDC Callback Exchange",
+      "description": "",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"state\": \"{{ _.sso_state }}\",\n  \"code\": \"{{ _.sso_code }}\",\n  \"redirectUri\": \"{{ _.sso_redirect_uri }}\"\n}"
+      },
+      "parameters": [
+        {
+          "name": "tenant",
+          "value": "{{ _.tenant_slug }}"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-Device-Id",
+          "value": "{{ _.device_id }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 2200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "fld_fa_tenants",
+      "_type": "request_group",
+      "parentId": "wrk_9a777efdbf9d4429a2943b667c40caf4",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "name": "4. Tenants (CRUD & Policy)",
+      "description": "Multi-tenant lifecycle, security policy, OIDC IdP config, and soft-delete kill-switch",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 400
+    },
+    {
+      "_id": "req_fa_tenant_create",
+      "_type": "request",
+      "parentId": "fld_fa_tenants",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/tenants",
+      "name": "Create Tenant",
+      "description": "Requires tenant:killswitch:execute permission",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"slug\": \"arthapay_partner\",\n  \"name\": \"ArthaPay Partner\",\n  \"dataRegion\": \"ap-southeast-1\",\n  \"securityPolicy\": {\n    \"admin_ip_cidr\": [\n      \"10.0.0.0/8\"\n    ],\n    \"mfa_required_for_admin\": true\n  }\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 2300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_tenant_list",
+      "_type": "request",
+      "parentId": "fld_fa_tenants",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/tenants",
+      "name": "List Tenants",
+      "description": "Requires tenant:killswitch:execute permission",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "includeDeleted",
+          "value": "false"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 2400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_tenant_get",
+      "_type": "request",
+      "parentId": "fld_fa_tenants",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/tenants/{{ _.tenant_id }}",
+      "name": "Get Tenant by ID",
+      "description": "Requires tenant:policy:manage on caller's tenant",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 2500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_tenant_update",
+      "_type": "request",
+      "parentId": "fld_fa_tenants",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/tenants/{{ _.tenant_id }}",
+      "name": "Update Tenant Profile",
+      "description": "Updates name and/or dataRegion",
       "method": "PATCH",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"status\": \"APPROVED\",\n  \"reviewer\": \"usr-admin-01\",\n  \"remarks\": \"Identity document verified against civil registry.\"\n}"
+        "text": "{\n  \"name\": \"FolksArt Consumer Updated\",\n  \"dataRegion\": \"ap-southeast-1\"\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 30
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 2600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
-
     {
-      "_id": "req_roles_list",
+      "_id": "req_fa_tenant_sec_policy",
       "_type": "request",
-      "parentId": "fld_rbac",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/roles",
-      "name": "List System Roles",
-      "description": "Retrieve all configured governance roles and their assigned permission scopes.",
+      "parentId": "fld_fa_tenants",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/tenants/{{ _.tenant_id }}/security-policy",
+      "name": "Update Tenant Security Policy",
+      "description": "Bumps tenant_authz_version and publishes Redis Pub/Sub invalidation",
+      "method": "PUT",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"securityPolicy\": {\n    \"admin_ip_cidr\": [\n      \"10.0.0.0/8\"\n    ],\n    \"mfa_required_for_admin\": true\n  }\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 2700,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_tenant_idp",
+      "_type": "request",
+      "parentId": "fld_fa_tenants",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/tenants/{{ _.tenant_id }}/idp-configs",
+      "name": "Upsert Tenant OIDC IdP Config",
+      "description": "",
+      "method": "PUT",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"providerAlias\": \"okta\",\n  \"issuerUrl\": \"https://example.okta.com/oauth2/default\",\n  \"clientId\": \"folksart-workforce\",\n  \"clientSecret\": \"REPLACE_SECRET\",\n  \"jwksUri\": \"https://example.okta.com/oauth2/default/v1/keys\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 2800,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_tenant_delete",
+      "_type": "request",
+      "parentId": "fld_fa_tenants",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/tenants/{{ _.tenant_id }}",
+      "name": "Delete Tenant (Soft-Delete + Kill-Switch)",
+      "description": "Requires tenant:killswitch:execute + Step-Up MFA < 5m; default consumer tenant is protected",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 2900,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "fld_fa_internal",
+      "_type": "request_group",
+      "parentId": "wrk_9a777efdbf9d4429a2943b667c40caf4",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "name": "5. Internal Phantom Token & Service Clients (CRUD)",
+      "description": "ADR-005 gateway introspection, JWKS, and service_clients CRUD",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 500
+    },
+    {
+      "_id": "req_fa_introspect",
+      "_type": "request",
+      "parentId": "fld_fa_internal",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/internal/introspect",
+      "name": "Introspect Opaque Token (Phantom JWT)",
+      "description": "Authenticates gateway via X-Client-Id + X-Client-Secret (or mTLS thumbprint)",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"token\": \"{{ _.access_token }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-Client-Id",
+          "value": "{{ _.service_client_id }}"
+        },
+        {
+          "name": "X-Client-Secret",
+          "value": "{{ _.service_client_secret }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_jwks",
+      "_type": "request",
+      "parentId": "fld_fa_internal",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/internal/.well-known/jwks.json",
+      "name": "Get Phantom JWT JWKS",
+      "description": "",
       "method": "GET",
       "body": {},
       "parameters": [],
       "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 10
+      "authentication": {},
+      "metaSortKey": 3100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_roles_create",
+      "_id": "req_fa_sc_create",
       "_type": "request",
-      "parentId": "fld_rbac",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_internal",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/internal/service-clients",
+      "name": "Create Service Client",
+      "description": "",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"API Gateway Local\",\n  \"mtlsCertThumbprint\": \"\",\n  \"allowedScopes\": [\n    \"iam:token:introspect\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_sc_list",
+      "_type": "request",
+      "parentId": "fld_fa_internal",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/internal/service-clients",
+      "name": "List Service Clients",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_sc_get",
+      "_type": "request",
+      "parentId": "fld_fa_internal",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/internal/service-clients/{{ _.service_client_id }}",
+      "name": "Get Service Client by ID",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_sc_update",
+      "_type": "request",
+      "parentId": "fld_fa_internal",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/internal/service-clients/{{ _.service_client_id }}",
+      "name": "Update Service Client",
+      "description": "",
+      "method": "PATCH",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"API Gateway Updated\",\n  \"allowedScopes\": [\n    \"iam:token:introspect\",\n    \"ciam:profile:read\"\n  ],\n  \"mtlsCertThumbprint\": \"\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_sc_rotate",
+      "_type": "request",
+      "parentId": "fld_fa_internal",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/internal/service-clients/{{ _.service_client_id }}/rotate-secret",
+      "name": "Rotate Service Client Secret",
+      "description": "",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_sc_revoke",
+      "_type": "request",
+      "parentId": "fld_fa_internal",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/internal/service-clients/{{ _.service_client_id }}/revoke",
+      "name": "Revoke Service Client",
+      "description": "",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3700,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_sc_delete",
+      "_type": "request",
+      "parentId": "fld_fa_internal",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/internal/service-clients/{{ _.service_client_id }}",
+      "name": "Delete Service Client",
+      "description": "",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3800,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "fld_fa_users",
+      "_type": "request_group",
+      "parentId": "wrk_9a777efdbf9d4429a2943b667c40caf4",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "name": "6. Users Directory (CRUD) & KYC",
+      "description": "Workforce/Customer directory management and KYC endpoints",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 600
+    },
+    {
+      "_id": "req_fa_users_list",
+      "_type": "request",
+      "parentId": "fld_fa_users",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/users",
+      "name": "List Users",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "1"
+        },
+        {
+          "name": "limit",
+          "value": "10"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3900,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_users_create",
+      "_type": "request",
+      "parentId": "fld_fa_users",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/users",
+      "name": "Enroll User",
+      "description": "",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Diana Officer\",\n  \"email\": \"diana@folksart.id\",\n  \"role\": \"Security Officer\",\n  \"department\": \"Security Operations\",\n  \"operator\": \"admin\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_users_update",
+      "_type": "request",
+      "parentId": "fld_fa_users",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}",
+      "name": "Update User",
+      "description": "",
+      "method": "PATCH",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"status\": \"Active\",\n  \"kycStatus\": \"Verified\",\n  \"riskScore\": 15,\n  \"mfaEnabled\": true,\n  \"operator\": \"admin\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_users_delete",
+      "_type": "request",
+      "parentId": "fld_fa_users",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}",
+      "name": "Delete User",
+      "description": "",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_kyc_status",
+      "_type": "request",
+      "parentId": "fld_fa_users",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}/kyc",
+      "name": "Get User KYC Status",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_kyc_submit",
+      "_type": "request",
+      "parentId": "fld_fa_users",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}/kyc",
+      "name": "Submit KYC Documents",
+      "description": "",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "[\n  {\n    \"docType\": \"KTP\",\n    \"fileName\": \"ktp_front.jpg\",\n    \"mimeType\": \"image/jpeg\",\n    \"fileSize\": 102400,\n    \"sha256Hash\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"\n  }\n]"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_kyc_review",
+      "_type": "request",
+      "parentId": "fld_fa_users",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}/kyc",
+      "name": "Review KYC Submission",
+      "description": "",
+      "method": "PATCH",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"operator\": \"kyc_reviewer\",\n  \"status\": \"Verified\",\n  \"note\": \"Identity verified\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "fld_fa_rbac_iga",
+      "_type": "request_group",
+      "parentId": "wrk_9a777efdbf9d4429a2943b667c40caf4",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "name": "7. Roles, Permissions & Access Requests",
+      "description": "RBAC catalog and JIT access request workflow",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 700
+    },
+    {
+      "_id": "req_fa_roles_list",
+      "_type": "request",
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/roles",
-      "name": "Create Custom Role (RBAC: Admin)",
-      "description": "Define a new access role with specific permission bindings.",
+      "name": "List Roles",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_roles_create",
+      "_type": "request",
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/roles",
+      "name": "Create Role",
+      "description": "",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"name\": \"ComplianceAuditor\",\n  \"description\": \"Read-only visibility into directory and audit logs\",\n  \"permissions\": [\"audit:read\", \"user:read\", \"report:view\"]\n}"
+        "text": "{\n  \"name\": \"compliance_auditor\",\n  \"description\": \"Read-only compliance auditor\",\n  \"permissions\": [\n    \"audit:log:read\"\n  ]\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 20
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4700,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_roles_assign",
+      "_id": "req_fa_roles_assign",
       "_type": "request",
-      "parentId": "fld_rbac",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/roles/assign/usr_12345",
-      "name": "Assign Role to Principal (RBAC: Admin) [Alert Triggered]",
-      "description": "Attach a specific RBAC role to an authenticated identity.",
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/roles/assign/{{ _.user_id }}",
+      "name": "Assign Role to User",
+      "description": "",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"role\": \"ComplianceAuditor\",\n  \"assignedBy\": \"usr-admin-01\"\n}"
+        "text": "{\n  \"roleId\": \"{{ _.role_id }}\",\n  \"operator\": \"admin\"\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 30
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4800,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_permissions_list",
+      "_id": "req_fa_perms_list",
       "_type": "request",
-      "parentId": "fld_rbac",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/permissions",
-      "name": "List All Permissions Catalog",
-      "description": "Enumerate available atom permissions available in the system.",
+      "name": "List Permissions",
+      "description": "",
       "method": "GET",
       "body": {},
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 40
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4900,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
-
     {
-      "_id": "req_ar_list",
+      "_id": "req_fa_ar_list",
       "_type": "request",
-      "parentId": "fld_governance",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/access-requests",
-      "name": "List Pending Access Requests",
-      "description": "Review outstanding requests for operational privilege elevation.",
+      "name": "List Access Requests",
+      "description": "",
       "method": "GET",
       "body": {},
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 10
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 5000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_ar_submit",
+      "_id": "req_fa_ar_submit",
       "_type": "request",
-      "parentId": "fld_governance",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/access-requests",
-      "name": "Submit Privilege Elevation Request",
-      "description": "Request temporary assignment to a higher clearance role with justification.",
+      "name": "Submit Access Request",
+      "description": "",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"requestedRole\": \"DatabaseAdministrator\",\n  \"reason\": \"Emergency debugging for ticket INC-9812\",\n  \"durationHours\": 2\n}"
+        "text": "{\n  \"userId\": \"{{ _.user_id }}\",\n  \"roleId\": \"{{ _.role_id }}\",\n  \"reason\": \"Quarterly compliance audit\",\n  \"durationHours\": 4\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 20
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 5100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_ar_approve",
+      "_id": "req_fa_ar_approve",
       "_type": "request",
-      "parentId": "fld_governance",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/access-requests/req_8812/approve",
-      "name": "Approve Access Request (RBAC: Admin) [Alert Triggered]",
-      "description": "Grant elevation approval. Automatically registers Audit Alert.",
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/access-requests/{{ _.ar_id }}/approve",
+      "name": "Approve Access Request",
+      "description": "",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"approver\": \"usr-admin-01\",\n  \"remarks\": \"Approved for 2 hours during incident resolution window.\"\n}"
+        "text": "{\n  \"operator\": \"manager_approver\",\n  \"note\": \"Approved for 4h\"\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 30
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 5200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_ar_reject",
+      "_id": "req_fa_ar_reject",
       "_type": "request",
-      "parentId": "fld_governance",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/access-requests/req_8812/reject",
-      "name": "Reject Access Request (RBAC: Admin) [Alert Triggered]",
-      "description": "Deny privilege elevation request with stated rejection grounds.",
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/access-requests/{{ _.ar_id }}/reject",
+      "name": "Reject Access Request",
+      "description": "",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"approver\": \"usr-admin-01\",\n  \"remarks\": \"Rejected: ticket INC-9812 has already been resolved.\"\n}"
+        "text": "{\n  \"operator\": \"security_reviewer\",\n  \"reason\": \"Insufficient justification\"\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 40
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 5300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
-
     {
-      "_id": "req_policies_list",
+      "_id": "fld_fa_gov",
+      "_type": "request_group",
+      "parentId": "wrk_9a777efdbf9d4429a2943b667c40caf4",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "name": "8. Policies (CRUD), Audit, Notifications & Reports",
+      "description": "Policy CRUD & evaluation, audit logs, notification rules, and risk reports",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 800
+    },
+    {
+      "_id": "req_fa_pol_list",
       "_type": "request",
-      "parentId": "fld_policies",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/policies",
-      "name": "List Governance Policies (ABAC)",
-      "description": "Retrieve active attribute-based security policy rules.",
+      "name": "List Policies",
+      "description": "",
       "method": "GET",
       "body": {},
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 10
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 5400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_policies_create",
+      "_id": "req_fa_pol_create",
       "_type": "request",
-      "parentId": "fld_policies",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/policies",
-      "name": "Create Governance Policy (RBAC: Admin)",
-      "description": "Define dynamic conditional policy for real-time access control evaluation.",
+      "name": "Create Policy",
+      "description": "",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"name\": \"Enforce MFA for High Risk Actions\",\n  \"effect\": \"DENY\",\n  \"resource\": \"financial-exports\",\n  \"conditions\": {\n    \"maxRiskScore\": 50,\n    \"mfaRequired\": true,\n    \"allowedTenant\": \"internal-org\"\n  }\n}"
+        "text": "{\n  \"name\": \"allow-profile-read\",\n  \"description\": \"Allow customer profile read\",\n  \"effect\": \"allow\",\n  \"resourcePattern\": \"ciam:profile\",\n  \"actionPattern\": \"read\",\n  \"celExpression\": \"actor.actor_type == 'customer'\",\n  \"priority\": 10,\n  \"isActive\": true\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 20
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 5500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_policies_update",
+      "_id": "req_fa_pol_update",
       "_type": "request",
-      "parentId": "fld_policies",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/policies/pol_9910",
-      "name": "Update Governance Policy (RBAC: Admin) [Alert Triggered]",
-      "description": "Update existing policy condition settings. GLOBAL RULE: Modifying policies logs an immediate Audit Alert.",
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/policies/{{ _.policy_id }}",
+      "name": "Update Policy",
+      "description": "",
       "method": "PATCH",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"status\": \"ENABLED\",\n  \"operator\": \"usr-admin-01\"\n}"
+        "text": "{\n  \"name\": \"allow-profile-read\",\n  \"description\": \"Updated policy\",\n  \"effect\": \"allow\",\n  \"resourcePattern\": \"ciam:profile\",\n  \"actionPattern\": \"read\",\n  \"celExpression\": \"actor.actor_type == 'customer'\",\n  \"priority\": 5,\n  \"isActive\": true\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 30
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 5600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_policies_delete",
+      "_id": "req_fa_pol_delete",
       "_type": "request",
-      "parentId": "fld_policies",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/policies/pol_9910",
-      "name": "Delete Policy Rule (RBAC: Admin) [Alert Triggered]",
-      "description": "Remove a policy rule from active enforcement engine. GLOBAL RULE: Deleting policies triggers high-severity Audit Alert.",
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/policies/{{ _.policy_id }}",
+      "name": "Delete Policy",
+      "description": "",
       "method": "DELETE",
       "body": {},
-      "parameters": [
-        { "name": "operator", "value": "usr-admin-01" }
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
       ],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 40
+      "authentication": {},
+      "metaSortKey": 5700,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_policies_evaluate",
+      "_id": "req_fa_pol_eval",
       "_type": "request",
-      "parentId": "fld_policies",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/policies/evaluate",
-      "name": "Evaluate Policy Enforcement Simulator",
-      "description": "Simulate and verify whether a specific access request is ALLOWED or DENIED by active policies.",
+      "name": "Evaluate Policy",
+      "description": "",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"principalId\": \"usr_12345\",\n  \"resource\": \"financial-exports\",\n  \"action\": \"EXPORT_ALL\",\n  \"context\": {\n    \"riskScore\": 30,\n    \"mfaVerified\": true,\n    \"tenantId\": \"internal-org\"\n  }\n}"
+        "text": "{\n  \"userId\": \"{{ _.user_id }}\",\n  \"resource\": \"ciam:profile\",\n  \"action\": \"read\"\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 50
-    },
-
-    {
-      "_id": "req_audit_list",
-      "_type": "request",
-      "parentId": "fld_audit",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/audit-logs",
-      "name": "Fetch Audit Trails (Filtered & Paginated)",
-      "description": "Inspect administrative audit logs generated across the platform.",
-      "method": "GET",
-      "body": {},
-      "parameters": [
-        { "name": "severity", "value": "HIGH", "disabled": true },
-        { "name": "limit", "value": "50" }
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
       ],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 10
+      "authentication": {},
+      "metaSortKey": 5800,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_audit_create",
+      "_id": "req_fa_audit_list",
       "_type": "request",
-      "parentId": "fld_audit",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/audit-logs",
-      "name": "Record Manual Audit Event",
-      "description": "Manually register an audit event for monitoring integration.",
+      "name": "List Audit Logs",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 5900,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_audit_create",
+      "_type": "request",
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/audit-logs",
+      "name": "Create Audit Log",
+      "description": "",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"actor\": \"usr-admin-01\",\n  \"action\": \"SECURITY_AUDIT_CHECK\",\n  \"target\": \"sys_firewall\",\n  \"severity\": \"MEDIUM\"\n}"
+        "text": "{\n  \"actorId\": \"{{ _.user_id }}\",\n  \"actor\": \"alice@folksart.id\",\n  \"action\": \"POLICY_CHECK\",\n  \"target\": \"ciam:profile\",\n  \"severity\": \"INFO\"\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 20
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 6000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_audit_sign",
+      "_id": "req_fa_audit_sign",
       "_type": "request",
-      "parentId": "fld_audit",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/audit-logs/sign",
-      "name": "Sign & Cryptographically Seal Audit Trails (RBAC: Admin)",
-      "description": "Apply cryptographic tamper-proof hash signature over historical audit log blocks.",
+      "name": "Sign Audit Logs",
+      "description": "",
       "method": "POST",
-      "body": {
-        "mimeType": "application/json",
-        "text": "{\n  \"batchId\": \"batch-202607-001\",\n  \"signingKeyId\": \"key_hsm_primary\"\n}"
-      },
+      "body": {},
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 30
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 6100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
-
     {
-      "_id": "req_notif_rules_list",
+      "_id": "req_fa_notif_rules_list",
       "_type": "request",
-      "parentId": "fld_alerts_reports",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/notification-rules",
-      "name": "List Alert & Notification Rules",
-      "description": "View configured criteria triggering automatic email/webhook operator notifications.",
+      "name": "List Notification Rules",
+      "description": "",
       "method": "GET",
       "body": {},
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 10
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 6200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_notif_rules_create",
+      "_id": "req_fa_notif_rules_create",
       "_type": "request",
-      "parentId": "fld_alerts_reports",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/notification-rules",
-      "name": "Create Alert Notification Rule (RBAC: Admin)",
-      "description": "Configure automatic real-time alerting rule when specific security events occur.",
+      "name": "Create Notification Rule",
+      "description": "",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"eventType\": \"USER_DECOMMISSION\",\n  \"channel\": \"EMAIL_AND_WEBHOOK\",\n  \"recipient\": \"security.ops@corporate.local\",\n  \"enabled\": true\n}"
+        "text": "{\n  \"name\": \"High Risk Login Alert\",\n  \"trigger\": \"auth.login.failed\",\n  \"severity\": \"CRITICAL\",\n  \"channels\": [\n    \"EMAIL\",\n    \"WEBHOOK\"\n  ],\n  \"active\": true\n}"
       },
       "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 20
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 6300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_notif_list",
+      "_id": "req_fa_notif_list",
       "_type": "request",
-      "parentId": "fld_alerts_reports",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/notifications",
-      "name": "List Dispatched Alerts & Notifications",
-      "description": "Retrieve history of sent real-time operator alerts.",
+      "name": "List Notifications",
+      "description": "",
       "method": "GET",
       "body": {},
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 30
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 6400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_rep_access_summary",
+      "_id": "req_fa_rep_summary",
       "_type": "request",
-      "parentId": "fld_alerts_reports",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/reports/access-summary",
-      "name": "Get Identity Access Summary Report",
-      "description": "Aggregate statistics of active workforce vs customer identities and role distribution.",
+      "name": "Access Summary Report",
+      "description": "",
       "method": "GET",
       "body": {},
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 40
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 6500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_rep_risk_trend",
+      "_id": "req_fa_rep_risk",
       "_type": "request",
-      "parentId": "fld_alerts_reports",
-      "modified": 1753443900000,
-      "created": 1753443900000,
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
       "url": "{{ _.base_url }}/reports/risk-score-trend",
-      "name": "Get User Risk Score Trend Analysis",
-      "description": "Analyze temporal trend of average principal risk scores across departments and customer cohorts.",
+      "name": "Risk Score Trend Report",
+      "description": "",
       "method": "GET",
       "body": {},
       "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 50
-    },
-    {
-      "_id": "req_int_token",
-      "_type": "request",
-      "parentId": "fld_alerts_reports",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/internal/token",
-      "name": "Generate Inter-Service Token (Internal)",
-      "description": "Generate machine-to-machine access token for trusted background workers.",
-      "method": "POST",
-      "body": {
-        "mimeType": "application/json",
-        "text": "{\n  \"serviceName\": \"reporting-service\",\n  \"secret\": \"internal-shared-secret-8912\"\n}"
-      },
-      "parameters": [],
-      "headers": [{ "name": "Content-Type", "value": "application/json" }],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 60
-    },
-    {
-      "_id": "req_int_verify",
-      "_type": "request",
-      "parentId": "fld_alerts_reports",
-      "modified": 1753443900000,
-      "created": 1753443900000,
-      "url": "{{ _.base_url }}/internal/token/verify",
-      "name": "Verify Inter-Service Token Validity",
-      "description": "Validate authenticity of an inter-service communication token.",
-      "method": "GET",
-      "body": {},
-      "parameters": [],
-      "headers": [],
-      "authentication": { "type": "bearer", "token": "{{ _.access_token }}" },
-      "metaSortKey": 70
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 6600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
     }
   ]
 }

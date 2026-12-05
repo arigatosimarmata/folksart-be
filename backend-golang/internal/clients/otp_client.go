@@ -19,6 +19,13 @@ type FailoverOTPClient struct {
 	apiKey       string
 	stubDelivery bool
 	onAttempt    func(provider, status string)
+	stubSink     func(channel, destination, code, purpose string)
+}
+
+// WithStubSink lets non-production environments surface the OTP in stub mode (no providers configured).
+func (c *FailoverOTPClient) WithStubSink(sink func(channel, destination, code, purpose string)) *FailoverOTPClient {
+	c.stubSink = sink
+	return c
 }
 
 func NewFailoverOTPClient(httpClient *http.Client, primaryURL, backupURL, apiKey string, timeout time.Duration, stubDelivery bool, onAttempt func(provider, status string)) *FailoverOTPClient {
@@ -41,6 +48,9 @@ func NewFailoverOTPClient(httpClient *http.Client, primaryURL, backupURL, apiKey
 func (c *FailoverOTPClient) SendOTP(ctx context.Context, channel, destination, code, purpose string) error {
 	if c.stubDelivery && c.primaryURL == "" && c.backupURL == "" {
 		c.record("stub", "success")
+		if c.stubSink != nil {
+			c.stubSink(channel, destination, code, purpose)
+		}
 		return nil
 	}
 

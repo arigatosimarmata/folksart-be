@@ -114,18 +114,28 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 
 		if hc.IntrospectHandler != nil {
 			sc := api.Group("/internal/service-clients", strictAuth)
-			sc.Post("/", middleware.RequirePermission(hc.AuthZEvaluator, "iam:service_client:manage"), hc.IntrospectHandler.CreateServiceClient)
-			sc.Get("/", middleware.RequirePermission(hc.AuthZEvaluator, "iam:service_client:read"), hc.IntrospectHandler.ListServiceClients)
-			sc.Post("/:client_id/rotate-secret", middleware.RequirePermission(hc.AuthZEvaluator, "iam:service_client:manage"), hc.IntrospectHandler.RotateSecret)
-			sc.Post("/:client_id/revoke", middleware.RequirePermission(hc.AuthZEvaluator, "iam:service_client:manage"), hc.IntrospectHandler.Revoke)
+			manage := middleware.RequirePermission(hc.AuthZEvaluator, "iam:service_client:manage")
+			read := middleware.RequirePermission(hc.AuthZEvaluator, "iam:service_client:read")
+			sc.Post("/", manage, hc.IntrospectHandler.CreateServiceClient)
+			sc.Get("/", read, hc.IntrospectHandler.ListServiceClients)
+			sc.Get("/:client_id", read, hc.IntrospectHandler.GetServiceClient)
+			sc.Patch("/:client_id", manage, hc.IntrospectHandler.UpdateServiceClient)
+			sc.Post("/:client_id/rotate-secret", manage, hc.IntrospectHandler.RotateSecret)
+			sc.Post("/:client_id/revoke", manage, hc.IntrospectHandler.Revoke)
+			sc.Delete("/:client_id", manage, hc.IntrospectHandler.DeleteServiceClient)
 		}
 
 		if hc.TenantHandler != nil {
 			tenants := api.Group("/tenants", strictAuth)
-			tenants.Post("/", hc.TenantHandler.Create)
-			tenants.Get("/:tid", middleware.RequirePermission(hc.AuthZEvaluator, "tenant:policy:manage"), hc.TenantHandler.Get)
-			tenants.Put("/:tid/security-policy", middleware.RequirePermission(hc.AuthZEvaluator, "tenant:policy:manage"), hc.TenantHandler.UpdateSecurityPolicy)
-			tenants.Put("/:tid/idp-configs", middleware.RequirePermission(hc.AuthZEvaluator, "tenant:policy:manage"), hc.TenantHandler.UpsertOIDCProvider)
+			platform := middleware.RequirePlatformPermission(hc.AuthZEvaluator, "tenant:killswitch:execute")
+			tenantAdmin := middleware.RequirePermission(hc.AuthZEvaluator, "tenant:policy:manage")
+			tenants.Post("/", platform, hc.TenantHandler.Create)
+			tenants.Get("/", platform, hc.TenantHandler.List)
+			tenants.Get("/:tid", tenantAdmin, hc.TenantHandler.Get)
+			tenants.Patch("/:tid", tenantAdmin, hc.TenantHandler.Update)
+			tenants.Put("/:tid/security-policy", tenantAdmin, hc.TenantHandler.UpdateSecurityPolicy)
+			tenants.Put("/:tid/idp-configs", tenantAdmin, hc.TenantHandler.UpsertOIDCProvider)
+			tenants.Delete("/:tid", platform, middleware.RequireStepUpMFA(5*time.Minute), hc.TenantHandler.Delete)
 		}
 	} else if hc.AuthHandler != nil {
 		auth := api.Group("/auth")

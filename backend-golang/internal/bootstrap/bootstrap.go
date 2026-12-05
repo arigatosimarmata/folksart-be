@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -126,6 +127,14 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 		func(provider, status string) {
 			middleware.OTPDeliveryTotal.WithLabelValues(provider, status).Inc()
 		})
+	if !strings.EqualFold(cfg.Environment, "production") && cfg.OTP.StubDelivery {
+		// DEV ONLY: no OTP provider configured, so print the code to the console for local testing.
+		otpClient.WithStubSink(func(channel, destination, code, purpose string) {
+			appLogger.Warn("DEV-ONLY OTP stub delivery (never enabled in production)",
+				zap.String("purpose", purpose), zap.String("channel", channel),
+				zap.String("destination", logger.MaskString(destination)), zap.String("otp_code", code))
+		})
+	}
 	oidcClient := clients.NewOIDCClient(nil)
 	arthapayClient := clients.NewArthaPayClient(nil, cfg.ArthaPayBaseURL)
 
@@ -159,7 +168,7 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 		cfg.Security, tenantRepo, userRepo, sessionRepo, authZRepo, uow,
 		sessionStore, oidcClient, opaqueMgr, kms, blindKey, authZUsecase,
 	)
-	tenantUsecase := usecases.NewTenantUsecase(tenantRepo, sessionStore, authzCache)
+	tenantUsecase := usecases.NewTenantUsecase(tenantRepo, sessionStore, authzCache, cfg.Security.DefaultTenantSlug)
 
 	userUsecase := usecases.NewUserUsecase(userRepo, auditRepo)
 	auditUsecase := usecases.NewAuditUsecase(auditRepo)

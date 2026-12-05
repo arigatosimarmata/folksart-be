@@ -122,6 +122,10 @@ func TestValidateRejectsUnsafeProductionDefaults(t *testing.T) {
 	cfg.Security.KMSMasterKey = "prod-kms-master-key-0123456789ab"
 	cfg.Security.JWTSecretKey = "prod-jwt-secret-0123456789abcdef"
 	cfg.InternalHealthSecret = "prod-internal-health-secret"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected production validation to reject OTP stub delivery")
+	}
+	cfg.OTP.StubDelivery = false
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("valid production config rejected: %v", err)
 	}
@@ -138,5 +142,35 @@ func TestBuildMySQLDSNEnforcesRuntimeSafety(t *testing.T) {
 	migDSN := BuildMySQLDSN(cfg, true)
 	if !strings.Contains(migDSN, "multiStatements=true") {
 		t.Fatalf("unexpected migration DSN: %s", migDSN)
+	}
+}
+
+func TestEmptyEnvPasswordOverridesDotEnv(t *testing.T) {
+	isolateLoggingConfig(t)
+	dir := t.TempDir()
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(previous) })
+
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("DB_PASSWORD=from_dotenv\nREDIS_SESSION_PASSWORD=redis_dotenv\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DB_PASSWORD", "")
+	t.Setenv("REDIS_SESSION_PASSWORD", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MySQLPrimary.Password != "" || cfg.DBPassword != "" {
+		t.Fatalf("expected explicit empty DB_PASSWORD to override .env, got %q", cfg.MySQLPrimary.Password)
+	}
+	if cfg.RedisSession.Password != "" {
+		t.Fatalf("expected explicit empty REDIS_SESSION_PASSWORD to override .env, got %q", cfg.RedisSession.Password)
 	}
 }

@@ -137,7 +137,7 @@ func Load() (Config, error) {
 		Host:            getEnv("DB_HOST", "localhost"),
 		Port:            getEnv("DB_PORT", "3306"),
 		User:            getEnv("DB_USER", "root"),
-		Password:        getEnv("DB_PASSWORD", ""),
+		Password:        getEnvAllowEmpty("DB_PASSWORD", ""),
 		Name:            getEnv("DB_NAME", "iam_governance"),
 		SSLMode:         getEnv("DB_SSL_MODE", "disable"),
 		MaxOpenConns:    getEnvInt("DB_MAX_OPEN_CONNS", 35),
@@ -150,7 +150,7 @@ func Load() (Config, error) {
 		Host:            getEnv("DB_REPLICA_HOST", ""),
 		Port:            getEnv("DB_REPLICA_PORT", primaryDB.Port),
 		User:            getEnv("DB_REPLICA_USER", primaryDB.User),
-		Password:        getEnv("DB_REPLICA_PASSWORD", primaryDB.Password),
+		Password:        getEnvAllowEmpty("DB_REPLICA_PASSWORD", primaryDB.Password),
 		Name:            getEnv("DB_REPLICA_NAME", primaryDB.Name),
 		SSLMode:         getEnv("DB_REPLICA_SSL_MODE", primaryDB.SSLMode),
 		MaxOpenConns:    getEnvInt("DB_REPLICA_MAX_OPEN_CONNS", 25),
@@ -182,7 +182,7 @@ func Load() (Config, error) {
 		MySQLReplica:         replicaDB,
 		RedisSession: RedisConfig{
 			Addr:         getEnv("REDIS_SESSION_ADDR", "127.0.0.1:6379"),
-			Password:     getEnv("REDIS_SESSION_PASSWORD", ""),
+			Password:     getEnvAllowEmpty("REDIS_SESSION_PASSWORD", ""),
 			DB:           getEnvInt("REDIS_SESSION_DB", 0),
 			PoolSize:     getEnvInt("REDIS_SESSION_POOL_SIZE", 50),
 			MinIdleConns: getEnvInt("REDIS_SESSION_MIN_IDLE_CONNS", 10),
@@ -192,7 +192,7 @@ func Load() (Config, error) {
 		},
 		RedisAuthZ: RedisConfig{
 			Addr:         getEnv("REDIS_AUTHZ_ADDR", getEnv("REDIS_SESSION_ADDR", "127.0.0.1:6380")),
-			Password:     getEnv("REDIS_AUTHZ_PASSWORD", ""),
+			Password:     getEnvAllowEmpty("REDIS_AUTHZ_PASSWORD", ""),
 			DB:           getEnvInt("REDIS_AUTHZ_DB", 0),
 			PoolSize:     getEnvInt("REDIS_AUTHZ_POOL_SIZE", 50),
 			MinIdleConns: getEnvInt("REDIS_AUTHZ_MIN_IDLE_CONNS", 10),
@@ -288,6 +288,9 @@ func (c Config) Validate() error {
 		if c.Security.JWTSecretKey == "" || c.Security.JWTSecretKey == "default_secret_key_for_development_only" {
 			return errors.New("JWT_SECRET must be set to a production secret")
 		}
+		if c.OTP.StubDelivery && c.OTP.PrimaryURL == "" {
+			return errors.New("OTP_STUB_DELIVERY must be disabled and an OTP provider configured in production")
+		}
 		if c.InternalHealthSecret == "" || strings.HasPrefix(c.InternalHealthSecret, "dev-") {
 			return errors.New("INTERNAL_HEALTH_SECRET must be set in production")
 		}
@@ -349,6 +352,16 @@ func getEnv(key, defaultValue string) string {
 	}
 	if value := viper.GetString(key); value != "" {
 		return value
+	}
+	return defaultValue
+}
+
+func getEnvAllowEmpty(key, defaultValue string) string {
+	if value, ok := os.LookupEnv(key); ok {
+		return value
+	}
+	if viper.IsSet(key) {
+		return viper.GetString(key)
 	}
 	return defaultValue
 }

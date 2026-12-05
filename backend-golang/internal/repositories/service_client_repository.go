@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log"
 
 	"folksart-be/backend-golang/internal/domain"
 )
@@ -17,6 +18,7 @@ func NewServiceClientRepository(db *sql.DB) domain.ServiceClientRepository {
 }
 
 func (r *mysqlServiceClientRepository) Create(ctx context.Context, sc *domain.ServiceClient) error {
+	log.Printf("[ALERT QUERY] INSERT into service_clients client: %s", sc.ClientID)
 	scopesJSON, _ := json.Marshal(sc.AllowedScopes)
 	var thumb, secHash sql.NullString
 	if sc.MTLSCertThumbprint != "" {
@@ -83,6 +85,7 @@ func (r *mysqlServiceClientRepository) ListByTenant(ctx context.Context, tenantI
 }
 
 func (r *mysqlServiceClientRepository) RotateSecret(ctx context.Context, clientID, newPrimaryHash string) error {
+	log.Printf("[ALERT QUERY] UPDATE service_clients rotate secret for client: %s", clientID)
 	_, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `
 		UPDATE service_clients SET secret_hash_secondary = secret_hash_primary, secret_hash_primary = ? WHERE client_id = ?
 	`, newPrimaryHash, clientID)
@@ -90,6 +93,33 @@ func (r *mysqlServiceClientRepository) RotateSecret(ctx context.Context, clientI
 }
 
 func (r *mysqlServiceClientRepository) Revoke(ctx context.Context, clientID string) error {
+	log.Printf("[ALERT QUERY] UPDATE service_clients revoke client: %s", clientID)
 	_, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `UPDATE service_clients SET status = 'revoked' WHERE client_id = ?`, clientID)
 	return err
+}
+
+func (r *mysqlServiceClientRepository) UpdateClient(ctx context.Context, clientID, name string, scopes []string, mtlsThumbprint string) error {
+	log.Printf("[ALERT QUERY] UPDATE service_clients for client: %s", clientID)
+	scopesJSON, _ := json.Marshal(scopes)
+	_, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `
+		UPDATE service_clients
+		SET name = COALESCE(NULLIF(?, ''), name),
+		    allowed_scopes = COALESCE(?, allowed_scopes),
+		    mtls_cert_thumbprint = COALESCE(NULLIF(?, ''), mtls_cert_thumbprint)
+		WHERE client_id = ?
+	`, name, nullableJSON(scopes, scopesJSON), mtlsThumbprint, clientID)
+	return err
+}
+
+func (r *mysqlServiceClientRepository) Delete(ctx context.Context, clientID string) error {
+	log.Printf("[ALERT QUERY] DELETE from service_clients client: %s", clientID)
+	_, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `DELETE FROM service_clients WHERE client_id = ?`, clientID)
+	return err
+}
+
+func nullableJSON(scopes []string, raw []byte) any {
+	if scopes == nil {
+		return nil
+	}
+	return string(raw)
 }

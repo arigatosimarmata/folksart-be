@@ -48,6 +48,8 @@ type TenantRepository interface {
 	GetTenantBySlug(ctx context.Context, slug string) (*Tenant, error)
 	UpdateSecurityPolicy(ctx context.Context, tenantID, policyJSON string) (newVersion int64, err error)
 	UpdateTenantStatus(ctx context.Context, tenantID, status string) (newVersion int64, err error)
+	UpdateTenantProfile(ctx context.Context, tenantID, name, dataRegion string) error
+	ListTenants(ctx context.Context, includePurging bool) ([]Tenant, error)
 
 	GetIDPConfig(ctx context.Context, tenantID, providerAlias string) (*TenantIDPConfig, error)
 	UpsertIDPConfig(ctx context.Context, cfg *TenantIDPConfig) error

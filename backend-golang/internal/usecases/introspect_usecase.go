@@ -15,15 +15,15 @@ import (
 )
 
 type IntrospectUsecase struct {
-	sessionStore   domain.SessionStore
-	sessionRepo    domain.SessionRepository
-	userRepo       domain.UserRepository
-	clientRepo     domain.ServiceClientRepository
-	opaqueMgr      *security.OpaqueTokenManager
-	phantomJWT     *security.PhantomJWTManager
-	authZ          domain.AuthZEvaluator
-	warmupMode     func() bool
-	sf             singleflight.Group
+	sessionStore domain.SessionStore
+	sessionRepo  domain.SessionRepository
+	userRepo     domain.UserRepository
+	clientRepo   domain.ServiceClientRepository
+	opaqueMgr    *security.OpaqueTokenManager
+	phantomJWT   *security.PhantomJWTManager
+	authZ        domain.AuthZEvaluator
+	warmupMode   func() bool
+	sf           singleflight.Group
 }
 
 func NewIntrospectUsecase(
@@ -229,7 +229,43 @@ func (u *IntrospectUsecase) ListServiceClients(ctx context.Context, tenantID str
 	return u.clientRepo.ListByTenant(ctx, tenantID)
 }
 
-func (u *IntrospectUsecase) RotateServiceClientSecret(ctx context.Context, clientID string) (string, error) {
+// ownedClient loads a client and hides it (404) when it belongs to another tenant (IDOR guard).
+func (u *IntrospectUsecase) ownedClient(ctx context.Context, tenantID, clientID string) (*domain.ServiceClient, error) {
+	sc, err := u.clientRepo.GetByClientID(ctx, clientID)
+	if err != nil {
+		return nil, err
+	}
+	if sc == nil || sc.TenantID != tenantID {
+		return nil, errs.ErrNotFound
+	}
+	return sc, nil
+}
+
+func (u *IntrospectUsecase) GetServiceClient(ctx context.Context, tenantID, clientID string) (*domain.ServiceClient, error) {
+	return u.ownedClient(ctx, tenantID, clientID)
+}
+
+func (u *IntrospectUsecase) UpdateServiceClient(ctx context.Context, tenantID, clientID, name string, scopes []string, thumbprint string) (*domain.ServiceClient, error) {
+	if strings.TrimSpace(name) == "" && scopes == nil && strings.TrimSpace(thumbprint) == "" {
+		return nil, fmt.Errorf("%w: name, allowedScopes, or mtlsCertThumbprint is required", errs.ErrValidation)
+	}
+	sc, err := u.ownedClient(ctx, tenantID, clientID)
+	if err != nil {
+		return nil, err
+	}
+	if sc.Status == "revoked" {
+		return nil, fmt.Errorf("%w: service client is revoked", errs.ErrConflict)
+	}
+	if err := u.clientRepo.UpdateClient(ctx, clientID, strings.TrimSpace(name), scopes, strings.TrimSpace(thumbprint)); err != nil {
+		return nil, err
+	}
+	return u.ownedClient(ctx, tenantID, clientID)
+}
+
+func (u *IntrospectUsecase) RotateServiceClientSecret(ctx context.Context, tenantID, clientID string) (string, error) {
+	if _, err := u.ownedClient(ctx, tenantID, clientID); err != nil {
+		return "", err
+	}
 	rawSecret, hash, err := u.opaqueMgr.GenerateServiceSecret()
 	if err != nil {
 		return "", err
@@ -240,6 +276,17 @@ func (u *IntrospectUsecase) RotateServiceClientSecret(ctx context.Context, clien
 	return rawSecret, nil
 }
 
-func (u *IntrospectUsecase) RevokeServiceClient(ctx context.Context, clientID string) error {
+func (u *IntrospectUsecase) RevokeServiceClient(ctx context.Context, tenantID, clientID string) error {
+	if _, err := u.ownedClient(ctx, tenantID, clientID); err != nil {
+		return err
+	}
 	return u.clientRepo.Revoke(ctx, clientID)
+}
+
+// DeleteServiceClient permanently removes a client credential (prefer Revoke to keep an audit trail).
+func (u *IntrospectUsecase) DeleteServiceClient(ctx context.Context, tenantID, clientID string) error {
+	if _, err := u.ownedClient(ctx, tenantID, clientID); err != nil {
+		return err
+	}
+	return u.clientRepo.Delete(ctx, clientID)
 }

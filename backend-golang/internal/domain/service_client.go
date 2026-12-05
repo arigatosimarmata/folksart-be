@@ -41,4 +41,6 @@ type ServiceClientRepository interface {
 	ListByTenant(ctx context.Context, tenantID string) ([]ServiceClient, error)
 	RotateSecret(ctx context.Context, clientID, newPrimaryHash string) error
 	Revoke(ctx context.Context, clientID string) error
+	UpdateClient(ctx context.Context, clientID, name string, scopes []string, mtlsThumbprint string) error
+	Delete(ctx context.Context, clientID string) error
 }

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
-	"os"
 	"strings"
 
 	"folksart-be/backend-golang/config"
@@ -23,10 +22,6 @@ var seedCmd = &cobra.Command{
 
 func init() {
 	rootCmd.AddCommand(seedCmd)
-}
-
-func openMigrationDir(path string) (os.FileInfo, error) {
-	return os.Stat(path)
 }
 
 const defaultConsumerTenantID = "0193a800-0000-7000-8000-000000000001"

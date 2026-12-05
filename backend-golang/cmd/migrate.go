@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"log"
+	"os"
 	"strconv"
 
 	"folksart-be/backend-golang/config"
@@ -30,11 +31,8 @@ func runMigrations(args []string) error {
 	cfg := config.AppConfig
 	dsn := "mysql://" + config.BuildMySQLDSN(cfg.MySQLPrimary, true)
 	sourceURL := "file://migrations"
-	if _, err := fmt.Sscanf("", ""); err == nil {
-		// Support running from repo root or backend-golang/
-		if _, statErr := openMigrationDir("backend-golang/migrations"); statErr == nil {
-			sourceURL = "file://backend-golang/migrations"
-		}
+	if _, statErr := os.Stat("migrations"); statErr != nil {
+		sourceURL = "file://backend-golang/migrations" // running from repository root
 	}
 
 	m, err := migrate.New(sourceURL, dsn)

@@ -85,6 +85,16 @@ func OpaqueAuth(store domain.SessionStore, opaqueMgr *security.OpaqueTokenManage
 
 // RequirePermission enforces multi-tenant RBAC + tenant-isolation checks (SEC-04).
 func RequirePermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handler {
+	return requirePermission(evaluator, perm, true)
+}
+
+// RequirePlatformPermission checks the permission within the caller's own tenant but does not
+// force :tid to equal the caller's tenant (for platform super-admin operations across tenants).
+func RequirePlatformPermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handler {
+	return requirePermission(evaluator, perm, false)
+}
+
+func requirePermission(evaluator domain.AuthZEvaluator, perm string, enforceTenantParam bool) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		actor, ok := ctxutil.GetActor(c.UserContext())
 		if !ok || actor.UserID == "" {
@@ -94,7 +104,7 @@ func RequirePermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handl
 			return httputil.WriteErrorResponse(c, errs.ErrForbidden)
 		}
 
-		if targetTID := c.Params("tid"); targetTID != "" && targetTID != actor.TenantID {
+		if targetTID := c.Params("tid"); enforceTenantParam && targetTID != "" && targetTID != actor.TenantID {
 			return httputil.WriteErrorResponse(c, errs.ErrForbidden)
 		}
 

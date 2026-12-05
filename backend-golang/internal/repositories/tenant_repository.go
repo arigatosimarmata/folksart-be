@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
 
 	"folksart-be/backend-golang/internal/domain"
 )
@@ -17,6 +18,7 @@ func NewTenantRepository(db *sql.DB) domain.TenantRepository {
 }
 
 func (r *mysqlTenantRepository) CreateTenant(ctx context.Context, t *domain.Tenant) error {
+	log.Printf("[ALERT QUERY] INSERT into tenants slug: %s", t.Slug)
 	policy := t.SecurityPolicyJSON
 	if policy == "" {
 		policy = `{}`
@@ -59,6 +61,7 @@ func (r *mysqlTenantRepository) scanTenant(row *sql.Row) (*domain.Tenant, error)
 }
 
 func (r *mysqlTenantRepository) UpdateSecurityPolicy(ctx context.Context, tenantID, policyJSON string) (int64, error) {
+	log.Printf("[ALERT QUERY] UPDATE tenants security_policy for tenant: %s", tenantID)
 	exec := getTxOrDB(ctx, r.db)
 	if _, err := exec.ExecContext(ctx, `
 		UPDATE tenants SET security_policy = ?, tenant_authz_version = tenant_authz_version + 1 WHERE id = ?
@@ -71,6 +74,7 @@ func (r *mysqlTenantRepository) UpdateSecurityPolicy(ctx context.Context, tenant
 }
 
 func (r *mysqlTenantRepository) UpdateTenantStatus(ctx context.Context, tenantID, status string) (int64, error) {
+	log.Printf("[ALERT QUERY] UPDATE tenants status=%s for tenant: %s", status, tenantID)
 	exec := getTxOrDB(ctx, r.db)
 	if _, err := exec.ExecContext(ctx, `
 		UPDATE tenants SET status = ?, tenant_authz_version = tenant_authz_version + 1 WHERE id = ?
@@ -145,4 +149,35 @@ func (r *mysqlTenantRepository) BumpMembershipAuthZVersion(ctx context.Context, 
 	var ver int64
 	err := exec.QueryRowContext(ctx, `SELECT authz_version FROM tenant_memberships WHERE id = ?`, membershipID).Scan(&ver)
 	return ver, err
+}
+
+func (r *mysqlTenantRepository) UpdateTenantProfile(ctx context.Context, tenantID, name, dataRegion string) error {
+	log.Printf("[ALERT QUERY] UPDATE tenants profile for tenant: %s", tenantID)
+	_, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `
+		UPDATE tenants SET name = COALESCE(NULLIF(?, ''), name), data_region = COALESCE(NULLIF(?, ''), data_region)
+		WHERE id = ? AND status <> 'purging'
+	`, name, dataRegion, tenantID)
+	return err
+}
+
+func (r *mysqlTenantRepository) ListTenants(ctx context.Context, includePurging bool) ([]domain.Tenant, error) {
+	query := `SELECT id, slug, name, status, data_region, tenant_authz_version, security_policy, created_at, updated_at FROM tenants`
+	if !includePurging {
+		query += ` WHERE status <> 'purging'`
+	}
+	query += ` ORDER BY created_at DESC LIMIT 200`
+	rows, err := getTxOrDB(ctx, r.db).QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("list tenants: %w", err)
+	}
+	defer rows.Close()
+	out := make([]domain.Tenant, 0)
+	for rows.Next() {
+		var t domain.Tenant
+		if err := rows.Scan(&t.ID, &t.Slug, &t.Name, &t.Status, &t.DataRegion, &t.TenantAuthZVersion, &t.SecurityPolicyJSON, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scan tenant: %w", err)
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
