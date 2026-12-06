@@ -96,10 +96,10 @@ func InitDB() (*sql.DB, error) {
 	cfg := AppConfig.MySQLPrimary
 	if cfg.Host == "" {
 		cfg = DBPoolConfig{
-			Host:     getEnv("DB_HOST", "127.0.0.1"),
+			Host:     getEnv("DB_HOST", "localhost"),
 			Port:     getEnv("DB_PORT", "3306"),
 			User:     getEnv("DB_USER", "root"),
-			Password: getEnv("DB_PASSWORD", "secret"),
+			Password: getEnvAllowEmpty("DB_PASSWORD", ""),
 			Name:     getEnv("DB_NAME", "folksart_iam"),
 			SSLMode:  getEnv("DB_SSL_MODE", "disable"),
 		}

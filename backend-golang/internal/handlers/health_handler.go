@@ -12,12 +12,13 @@ import (
 type HealthCheckFunc func(ctx context.Context) error
 
 type HealthHandler struct {
-	serviceName   string
-	version       string
-	draining      atomic.Bool
-	critical      map[string]HealthCheckFunc
-	degradable    map[string]HealthCheckFunc
-	checkTimeout  time.Duration
+	serviceName  string
+	version      string
+	draining     atomic.Bool
+	critical     map[string]HealthCheckFunc
+	degradable   map[string]HealthCheckFunc
+	checkTimeout time.Duration
+	warnFn       func(check string, err error)
 }
 
 func NewHealthHandler(serviceName, version string, critical, degradable map[string]HealthCheckFunc) *HealthHandler {
@@ -28,6 +29,11 @@ func NewHealthHandler(serviceName, version string, critical, degradable map[stri
 		degradable:   degradable,
 		checkTimeout: 2 * time.Second,
 	}
+}
+
+// SetWarnLogger registers an optional callback invoked when a degradable readiness dependency fails.
+func (h *HealthHandler) SetWarnLogger(fn func(check string, err error)) {
+	h.warnFn = fn
 }
 
 // SetDraining marks the instance as draining during graceful shutdown so
@@ -41,17 +47,16 @@ func (h *HealthHandler) IsDraining() bool {
 }
 
 // Live handles GET /health/live and GET /api/v1/health/live.
+// Always performs zero network calls and returns 200 OK even during graceful draining.
+// @Summary Liveness probe
+// @Description Zero-dependency Kubernetes liveness probe (also exposed at /health/live)
+// @Tags Health
+// @Produce json
+// @Success 200 {object} map[string]interface{}
+// @Router /health/live [get]
 func (h *HealthHandler) Live(c *fiber.Ctx) error {
-	if h.draining.Load() {
-		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{
-			"status":    "draining",
-			"service":   h.serviceName,
-			"version":   h.version,
-			"timestamp": time.Now().UTC().Format(time.RFC3339),
-		})
-	}
 	return c.Status(http.StatusOK).JSON(fiber.Map{
-		"status":    "UP",
+		"status":    "ok",
 		"service":   h.serviceName,
 		"version":   h.version,
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
@@ -59,11 +64,18 @@ func (h *HealthHandler) Live(c *fiber.Ctx) error {
 }
 
 // Ready handles GET /health/ready and GET /api/v1/health/ready.
-// Critical dependency failures return 503; degradable dependency failures keep 200.
+// Critical dependency failures or draining return 503; degradable dependency failures keep 200 with status="degraded".
+// @Summary Readiness probe
+// @Description Checks critical and degradable dependencies (also exposed at /health/ready)
+// @Tags Health
+// @Produce json
+// @Success 200 {object} map[string]interface{}
+// @Failure 503 {object} map[string]interface{}
+// @Router /health/ready [get]
 func (h *HealthHandler) Ready(c *fiber.Ctx) error {
 	if h.draining.Load() {
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{
-			"status":  "draining",
+			"status":  "shutting_down",
 			"version": h.version,
 			"checks":  map[string]string{},
 		})
@@ -74,6 +86,7 @@ func (h *HealthHandler) Ready(c *fiber.Ctx) error {
 
 	checks := make(map[string]string, len(h.critical)+len(h.degradable))
 	ready := true
+	degraded := false
 
 	for name, fn := range h.critical {
 		if fn == nil {
@@ -96,6 +109,10 @@ func (h *HealthHandler) Ready(c *fiber.Ctx) error {
 		}
 		if err := fn(ctx); err != nil {
 			checks[name] = "degraded"
+			degraded = true
+			if h.warnFn != nil {
+				h.warnFn(name, err)
+			}
 		} else {
 			checks[name] = "up"
 		}
@@ -106,6 +123,8 @@ func (h *HealthHandler) Ready(c *fiber.Ctx) error {
 	if !ready {
 		statusCode = http.StatusServiceUnavailable
 		statusText = "not_ready"
+	} else if degraded {
+		statusText = "degraded"
 	}
 
 	return c.Status(statusCode).JSON(fiber.Map{

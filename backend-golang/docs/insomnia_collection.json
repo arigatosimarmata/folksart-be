@@ -1620,7 +1620,7 @@
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"name\": \"compliance_auditor\",\n  \"description\": \"Read-only compliance auditor\",\n  \"permissions\": [\n    \"audit:log:read\"\n  ]\n}"
+        "text": "{\n  \"name\": \"compliance_auditor\",\n  \"displayName\": \"Compliance Auditor\",\n  \"description\": \"Read-only compliance auditor\",\n  \"permissions\": [\n    \"audit:log:read\"\n  ]\n}"
       },
       "parameters": [],
       "headers": [
@@ -2242,6 +2242,97 @@
       ],
       "authentication": {},
       "metaSortKey": 6600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_roles_get",
+      "_type": "request",
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410100000,
+      "created": 1796410100000,
+      "url": "{{ _.base_url }}/roles/{{ _.role_id }}",
+      "name": "Get Role by ID",
+      "description": "Get role details and permissions in caller tenant",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4650,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_roles_update",
+      "_type": "request",
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410100000,
+      "created": 1796410100000,
+      "url": "{{ _.base_url }}/roles/{{ _.role_id }}",
+      "name": "Update Role",
+      "description": "Update displayName, description, or permissions of a custom role",
+      "method": "PATCH",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"displayName\": \"Compliance Auditor Updated\",\n  \"description\": \"Updated compliance auditor scope\",\n  \"permissions\": [\n    \"audit:log:read\",\n    \"audit:report:export\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4750,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_roles_delete",
+      "_type": "request",
+      "parentId": "fld_fa_rbac_iga",
+      "modified": 1796410100000,
+      "created": 1796410100000,
+      "url": "{{ _.base_url }}/roles/{{ _.role_id }}",
+      "name": "Delete Role",
+      "description": "Delete a non-system custom role within caller tenant",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4780,
       "isPrivate": false,
       "settingStoreCookies": true,
       "settingSendCookies": true,

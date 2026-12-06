@@ -174,3 +174,37 @@ func TestEmptyEnvPasswordOverridesDotEnv(t *testing.T) {
 		t.Fatalf("expected explicit empty REDIS_SESSION_PASSWORD to override .env, got %q", cfg.RedisSession.Password)
 	}
 }
+
+func TestDefaultDBNameAndDSNSync(t *testing.T) {
+	isolateLoggingConfig(t)
+	dir := t.TempDir()
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(previous) })
+
+	for _, key := range []string{"DB_NAME", "DB_REPLICA_NAME", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD"} {
+		t.Setenv(key, "")
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MySQLPrimary.Name != "folksart_iam" || cfg.MySQLReplica.Name != "folksart_iam" {
+		t.Fatalf("expected default DB_NAME=folksart_iam, got primary=%q replica=%q", cfg.MySQLPrimary.Name, cfg.MySQLReplica.Name)
+	}
+	runtimeDSN := BuildMySQLDSN(cfg.MySQLPrimary, false)
+	for _, want := range []string{"folksart_iam", "charset=utf8mb4", "collation=utf8mb4_0900_ai_ci", "parseTime=true", "loc=UTC", "timeout=3s", "readTimeout=5s", "writeTimeout=5s", "multiStatements=false"} {
+		if !strings.Contains(runtimeDSN, want) {
+			t.Fatalf("runtime DSN missing %q: %s", want, runtimeDSN)
+		}
+	}
+	migDSN := BuildMySQLDSN(cfg.MySQLPrimary, true)
+	if !strings.Contains(migDSN, "multiStatements=true") {
+		t.Fatalf("migration DSN missing multiStatements=true: %s", migDSN)
+	}
+}

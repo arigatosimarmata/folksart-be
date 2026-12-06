@@ -15,6 +15,14 @@ func NewPolicyHandler(u domain.PolicyUsecase) *PolicyHandler {
 	return &PolicyHandler{usecase: u}
 }
 
+// List godoc
+// @Summary List authorization policies
+// @Description List configured ABAC/CEL authorization policies
+// @Tags Policies
+// @Produce json
+// @Success 200 {object} httputil.Response{data=[]dto.PolicyResponse}
+// @Security BearerAuth
+// @Router /policies [get]
 func (h *PolicyHandler) List(c *fiber.Ctx) error {
 	resp, err := h.usecase.ListPolicies(c.Context())
 	if err != nil {
@@ -29,6 +37,16 @@ func (h *PolicyHandler) List(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Success", dtos, nil)
 }
 
+// Create godoc
+// @Summary Create authorization policy
+// @Description Create a new authorization policy rule
+// @Tags Policies
+// @Accept json
+// @Produce json
+// @Param request body dto.CreatePolicyRequest true "Policy payload"
+// @Success 200 {object} httputil.Response{data=dto.PolicyResponse}
+// @Security BearerAuth
+// @Router /policies [post]
 func (h *PolicyHandler) Create(c *fiber.Ctx) error {
 	var req dto.CreatePolicyRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -57,6 +75,17 @@ func (h *PolicyHandler) Create(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Policy created successfully", mapPolicyToDTO(*resp), nil)
 }
 
+// Update godoc
+// @Summary Update authorization policy
+// @Description Update an existing authorization policy rule
+// @Tags Policies
+// @Accept json
+// @Produce json
+// @Param id path string true "Policy ID"
+// @Param request body dto.CreatePolicyRequest true "Policy update payload"
+// @Success 200 {object} httputil.Response{data=dto.PolicyResponse}
+// @Security BearerAuth
+// @Router /policies/{id} [patch]
 func (h *PolicyHandler) Update(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
@@ -85,6 +114,15 @@ func (h *PolicyHandler) Update(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Policy updated successfully", mapPolicyToDTO(*resp), nil)
 }
 
+// Delete godoc
+// @Summary Delete authorization policy
+// @Description Delete an authorization policy by ID
+// @Tags Policies
+// @Produce json
+// @Param id path string true "Policy ID"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /policies/{id} [delete]
 func (h *PolicyHandler) Delete(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
@@ -99,6 +137,16 @@ func (h *PolicyHandler) Delete(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Policy deleted successfully", nil, nil)
 }
 
+// Evaluate godoc
+// @Summary Evaluate policy decision
+// @Description Simulate policy evaluation for a user, resource, and action
+// @Tags Policies
+// @Accept json
+// @Produce json
+// @Param request body dto.EvaluatePolicyRequest true "Evaluation input"
+// @Success 200 {object} httputil.Response{data=dto.PolicyEvaluationResponse}
+// @Security BearerAuth
+// @Router /policies/evaluate [post]
 func (h *PolicyHandler) Evaluate(c *fiber.Ctx) error {
 	var req dto.EvaluatePolicyRequest
 	if err := c.BodyParser(&req); err != nil {

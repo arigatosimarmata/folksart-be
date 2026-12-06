@@ -1,0 +1,2572 @@
+basePath: /api/v1
+definitions:
+  dto.AccessRequestResponse:
+    properties:
+      currentStep:
+        type: string
+      durationHours:
+        type: integer
+      expiresAt:
+        type: string
+      id:
+        type: string
+      reason:
+        type: string
+      requestedAt:
+        type: string
+      roleId:
+        type: string
+      roleName:
+        type: string
+      status:
+        type: string
+      userId:
+        type: string
+      userName:
+        type: string
+    type: object
+  dto.ApproveAccessRequest:
+    properties:
+      note:
+        type: string
+      operator:
+        type: string
+    required:
+    - operator
+    type: object
+  dto.AssignRoleRequest:
+    properties:
+      operator:
+        type: string
+      roleId:
+        type: string
+      source:
+        type: string
+    required:
+    - roleId
+    type: object
+  dto.AuditLogResponse:
+    properties:
+      action:
+        type: string
+      actor:
+        type: string
+      actorId:
+        type: string
+      currentHash:
+        type: string
+      id:
+        type: string
+      ipAddress:
+        type: string
+      previousHash:
+        type: string
+      severity:
+        type: string
+      target:
+        type: string
+      timestamp:
+        type: string
+    type: object
+  dto.ChangePasswordRequest:
+    properties:
+      currentPassword:
+        type: string
+      newPassword:
+        type: string
+      totpCode:
+        type: string
+    type: object
+  dto.ContactChangeRequest:
+    properties:
+      channel:
+        type: string
+      currentPassword:
+        type: string
+      newValue:
+        type: string
+      totpCode:
+        type: string
+    type: object
+  dto.ContactChangeVerifyRequest:
+    properties:
+      channel:
+        type: string
+      otpCode:
+        type: string
+    type: object
+  dto.CreateAccessRequest:
+    properties:
+      durationHours:
+        type: integer
+      reason:
+        type: string
+      roleId:
+        type: string
+      userId:
+        type: string
+    required:
+    - reason
+    - roleId
+    - userId
+    type: object
+  dto.CreateAuditLogRequest:
+    properties:
+      action:
+        type: string
+      actor:
+        type: string
+      actorId:
+        type: string
+      severity:
+        type: string
+      target:
+        type: string
+    required:
+    - action
+    - actor
+    - severity
+    type: object
+  dto.CreateNotificationRuleRequest:
+    properties:
+      active:
+        type: boolean
+      channels:
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+      severity:
+        type: string
+      trigger:
+        type: string
+    required:
+    - channels
+    - name
+    - severity
+    - trigger
+    type: object
+  dto.CreatePolicyRequest:
+    properties:
+      actionPattern:
+        type: string
+      celExpression:
+        type: string
+      description:
+        type: string
+      effect:
+        type: string
+      isActive:
+        type: boolean
+      name:
+        type: string
+      priority:
+        type: integer
+      resourcePattern:
+        type: string
+    required:
+    - actionPattern
+    - name
+    - resourcePattern
+    type: object
+  dto.CreateRoleRequest:
+    properties:
+      description:
+        type: string
+      displayName:
+        type: string
+      name:
+        type: string
+      permissions:
+        items:
+          type: string
+        type: array
+    required:
+    - name
+    type: object
+  dto.CreateServiceClientRequest:
+    properties:
+      allowedScopes:
+        items:
+          type: string
+        type: array
+      mtlsCertThumbprint:
+        type: string
+      name:
+        type: string
+      tenantId:
+        type: string
+    type: object
+  dto.CreateTenantRequest:
+    properties:
+      dataRegion:
+        type: string
+      name:
+        type: string
+      securityPolicy:
+        additionalProperties: {}
+        type: object
+      slug:
+        type: string
+    type: object
+  dto.EnrollUserRequest:
+    properties:
+      department:
+        type: string
+      email:
+        type: string
+      name:
+        type: string
+      operator:
+        type: string
+      role:
+        type: string
+    required:
+    - department
+    - email
+    - name
+    - operator
+    - role
+    type: object
+  dto.EvaluatePolicyRequest:
+    properties:
+      action:
+        type: string
+      resource:
+        type: string
+      userId:
+        type: string
+    required:
+    - action
+    - resource
+    - userId
+    type: object
+  dto.ForgotPasswordRequest:
+    properties:
+      email:
+        type: string
+      tenantSlug:
+        type: string
+    type: object
+  dto.IntrospectRequest:
+    properties:
+      token:
+        type: string
+    type: object
+  dto.KYCDocumentDTO:
+    properties:
+      createdAt:
+        type: string
+      docType:
+        type: string
+      fileName:
+        type: string
+      fileSize:
+        type: integer
+      id:
+        type: string
+      mimeType:
+        type: string
+      sha256Hash:
+        type: string
+    type: object
+  dto.KYCReviewRequest:
+    properties:
+      note:
+        type: string
+      operator:
+        type: string
+      status:
+        type: string
+    required:
+    - operator
+    - status
+    type: object
+  dto.KYCStatusResponse:
+    properties:
+      documents:
+        items:
+          $ref: '#/definitions/dto.KYCDocumentDTO'
+        type: array
+      kycStatus:
+        type: string
+      rejectionReason:
+        type: string
+      reviewedAt:
+        type: string
+      reviewedBy:
+        type: string
+      submittedAt:
+        type: string
+      userId:
+        type: string
+    type: object
+  dto.LoginV1Request:
+    properties:
+      deviceName:
+        type: string
+      deviceType:
+        type: string
+      email:
+        type: string
+      identifier:
+        type: string
+      password:
+        type: string
+      tenantSlug:
+        type: string
+      totpCode:
+        type: string
+    type: object
+  dto.NotificationResponse:
+    properties:
+      body:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: string
+      read:
+        type: boolean
+      severity:
+        type: string
+      title:
+        type: string
+      type:
+        type: string
+    type: object
+  dto.NotificationRuleResponse:
+    properties:
+      active:
+        type: boolean
+      channels:
+        items:
+          type: string
+        type: array
+      createdAt:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      severity:
+        type: string
+      trigger:
+        type: string
+    type: object
+  dto.PermissionResponse:
+    properties:
+      description:
+        type: string
+      id:
+        type: string
+      key:
+        type: string
+    type: object
+  dto.PolicyEvaluationResponse:
+    properties:
+      action:
+        type: string
+      decision:
+        type: string
+      matchedPolicy:
+        $ref: '#/definitions/dto.PolicyResponse'
+      reason:
+        type: string
+      resource:
+        type: string
+      userId:
+        type: string
+    type: object
+  dto.PolicyResponse:
+    properties:
+      actionPattern:
+        type: string
+      celExpression:
+        type: string
+      createdAt:
+        type: string
+      description:
+        type: string
+      effect:
+        type: string
+      id:
+        type: string
+      isActive:
+        type: boolean
+      name:
+        type: string
+      priority:
+        type: integer
+      resourcePattern:
+        type: string
+    type: object
+  dto.RefreshV1Request:
+    properties:
+      refreshToken:
+        type: string
+    type: object
+  dto.RegisterV1Request:
+    properties:
+      acceptTos:
+        type: boolean
+      channel:
+        type: string
+      email:
+        type: string
+      name:
+        type: string
+      password:
+        type: string
+      phone:
+        type: string
+      tenantSlug:
+        type: string
+      tosVersion:
+        type: string
+    type: object
+  dto.RejectAccessRequest:
+    properties:
+      operator:
+        type: string
+      reason:
+        type: string
+    required:
+    - operator
+    - reason
+    type: object
+  dto.ResetPasswordRequest:
+    properties:
+      email:
+        type: string
+      newPassword:
+        type: string
+      otpCode:
+        type: string
+      totpCode:
+        type: string
+    type: object
+  dto.RoleResponse:
+    properties:
+      description:
+        type: string
+      displayName:
+        type: string
+      id:
+        type: string
+      isSystem:
+        type: boolean
+      name:
+        type: string
+      permissions:
+        items:
+          type: string
+        type: array
+      tenantId:
+        type: string
+      userCount:
+        type: integer
+    type: object
+  dto.SSOCallbackRequest:
+    properties:
+      code:
+        type: string
+      redirectUri:
+        type: string
+      state:
+        type: string
+    type: object
+  dto.ServiceClientResponse:
+    properties:
+      allowedScopes:
+        items:
+          type: string
+        type: array
+      clientId:
+        type: string
+      createdAt:
+        type: string
+      hasSecondarySecret:
+        type: boolean
+      mtlsCertThumbprint:
+        type: string
+      name:
+        type: string
+      status:
+        type: string
+      tenantId:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  dto.SessionResponse:
+    properties:
+      createdAt:
+        type: string
+      device:
+        type: string
+      id:
+        type: string
+      ipAddress:
+        type: string
+      isCurrent:
+        type: boolean
+      lastActiveAt:
+        type: string
+      location:
+        type: string
+    type: object
+  dto.TenantResponse:
+    properties:
+      createdAt:
+        type: string
+      dataRegion:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      securityPolicy:
+        additionalProperties: {}
+        type: object
+      slug:
+        type: string
+      status:
+        type: string
+      tenantAuthzVersion:
+        type: integer
+      updatedAt:
+        type: string
+    type: object
+  dto.TokenV1Response:
+    properties:
+      accessToken:
+        type: string
+      expiresIn:
+        type: integer
+      refreshToken:
+        type: string
+      sessionId:
+        type: string
+      tokenType:
+        type: string
+      user:
+        $ref: '#/definitions/dto.UserResponse'
+    type: object
+  dto.UpdateRoleRequest:
+    properties:
+      description:
+        type: string
+      displayName:
+        type: string
+      permissions:
+        items:
+          type: string
+        type: array
+    type: object
+  dto.UpdateSecurityPolicyRequest:
+    properties:
+      securityPolicy:
+        additionalProperties: {}
+        type: object
+    type: object
+  dto.UpdateServiceClientRequest:
+    properties:
+      allowedScopes:
+        items:
+          type: string
+        type: array
+      mtlsCertThumbprint:
+        type: string
+      name:
+        type: string
+    type: object
+  dto.UpdateTenantRequest:
+    properties:
+      dataRegion:
+        type: string
+      name:
+        type: string
+    type: object
+  dto.UpdateUserRequest:
+    properties:
+      kycStatus:
+        type: string
+      mfaEnabled:
+        type: boolean
+      operator:
+        type: string
+      riskScore:
+        type: integer
+      status:
+        type: string
+    required:
+    - operator
+    type: object
+  dto.UpsertIDPRequest:
+    properties:
+      clientId:
+        type: string
+      clientSecret:
+        type: string
+      issuerUrl:
+        type: string
+      jwksUri:
+        type: string
+      providerAlias:
+        type: string
+    type: object
+  dto.UserResponse:
+    properties:
+      createdAt:
+        type: string
+      department:
+        type: string
+      email:
+        type: string
+      id:
+        type: string
+      isVerified:
+        type: boolean
+      kycStatus:
+        type: string
+      name:
+        type: string
+      riskScore:
+        type: integer
+      role:
+        type: string
+      status:
+        type: string
+      tenantId:
+        type: string
+      userType:
+        type: string
+      username:
+        type: string
+    type: object
+  dto.VerifyRegistrationV1Request:
+    properties:
+      contact:
+        type: string
+      deviceName:
+        type: string
+      deviceType:
+        type: string
+      otpCode:
+        type: string
+      tenantSlug:
+        type: string
+    type: object
+  dto.VerifyTOTPRequest:
+    properties:
+      code:
+        type: string
+    type: object
+  httputil.Response:
+    properties:
+      code:
+        type: string
+      data: {}
+      errors: {}
+      message:
+        type: string
+      meta: {}
+      requestId:
+        type: string
+    type: object
+host: localhost:8080
+info:
+  contact: {}
+  description: FolksArt IAM Identity Governance Suite API server.
+  title: IAM Governance API
+  version: "1.0"
+paths:
+  /access-requests:
+    get:
+      description: List access requests optionally filtered by status
+      parameters:
+      - description: Filter by request status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.AccessRequestResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List JIT access requests
+      tags:
+      - Access Requests (IGA)
+    post:
+      consumes:
+      - application/json
+      description: Create a time-bound privilege elevation request
+      parameters:
+      - description: Access request payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateAccessRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AccessRequestResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Submit JIT access request
+      tags:
+      - Access Requests (IGA)
+  /access-requests/{id}/approve:
+    post:
+      consumes:
+      - application/json
+      description: Approve a pending access request and provision temporary role assignment
+      parameters:
+      - description: Access Request ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Approval decision
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.ApproveAccessRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AccessRequestResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Approve JIT access request
+      tags:
+      - Access Requests (IGA)
+  /access-requests/{id}/reject:
+    post:
+      consumes:
+      - application/json
+      description: Reject a pending access request with justification
+      parameters:
+      - description: Access Request ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Rejection reason
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.RejectAccessRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AccessRequestResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Reject JIT access request
+      tags:
+      - Access Requests (IGA)
+  /audit-logs:
+    get:
+      description: Query immutable audit log records filtered by severity and limit
+      parameters:
+      - description: Filter by severity
+        in: query
+        name: severity
+        type: string
+      - default: 50
+        description: Max rows
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.AuditLogResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List tamper-evident audit logs
+      tags:
+      - Audit & Notifications
+    post:
+      consumes:
+      - application/json
+      description: Append a hash-chained audit event into audit_logs
+      parameters:
+      - description: Audit log payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateAuditLogRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AuditLogResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Record immutable audit event
+      tags:
+      - Audit & Notifications
+  /audit-logs/sign:
+    post:
+      description: Verify audit log chain integrity and produce signature summary
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  additionalProperties: true
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Verify and sign audit hash chain
+      tags:
+      - Audit & Notifications
+  /auth/contact/change/request:
+    post:
+      consumes:
+      - application/json
+      description: Validate current password (+ Step-Up MFA if enabled) and dispatch
+        OTP to new contact
+      parameters:
+      - description: Contact change request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.ContactChangeRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Request email or phone change
+      tags:
+      - Auth & Sessions
+  /auth/contact/change/verify:
+    post:
+      consumes:
+      - application/json
+      description: Confirm OTP sent to new contact, update identity contact, and start
+        24h security cooling-off
+      parameters:
+      - description: Contact change verification
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.ContactChangeVerifyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Verify contact change OTP & activate 24h cooling-off
+      tags:
+      - Auth & Sessions
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Authenticate principal with password/TOTP and issue versioned opaque
+        tokens (returns 409 MAX_DEVICES_REACHED when 4 slots are full)
+      parameters:
+      - description: Persistent device identifier
+        in: header
+        name: X-Device-Id
+        required: true
+        type: string
+      - description: App attestation token
+        in: header
+        name: X-App-Attestation
+        type: string
+      - description: Login payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.LoginV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TokenV1Response'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      summary: Customer login (opaque tokens + 4-device Lua quota)
+      tags:
+      - Auth & Sessions
+  /auth/logout:
+    post:
+      description: Revoke current session and remove opaque token from Redis immediately
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Logout active session
+      tags:
+      - Auth & Sessions
+  /auth/me:
+    get:
+      description: Return decrypted profile, actor type, tenant ID, MFA status, KYC
+        status, and cooling-off timestamp
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.UserResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Get current authenticated profile
+      tags:
+      - Auth & Sessions
+  /auth/mfa/enroll:
+    post:
+      description: Generate RFC 6238 TOTP secret and otpauth provisioning URI
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  additionalProperties:
+                    type: string
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Initiate TOTP MFA enrollment
+      tags:
+      - Auth & Sessions
+  /auth/mfa/verify:
+    post:
+      consumes:
+      - application/json
+      description: Verify 6-digit TOTP code and mark TOTP MFA active on the principal
+      parameters:
+      - description: TOTP verification code
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.VerifyTOTPRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Verify and enable TOTP MFA
+      tags:
+      - Auth & Sessions
+  /auth/password/change:
+    post:
+      consumes:
+      - application/json
+      description: Verify current password (and TOTP if MFA enabled), update password,
+        and revoke other devices
+      parameters:
+      - description: Change password payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.ChangePasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Change password (authenticated)
+      tags:
+      - Auth & Sessions
+  /auth/password/forgot:
+    post:
+      consumes:
+      - application/json
+      description: Dispatch password reset OTP if account exists (always responds
+        202 Accepted)
+      parameters:
+      - description: Forgot password payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.ForgotPasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      summary: Request password reset OTP (anti-enumeration)
+      tags:
+      - Auth & Sessions
+  /auth/password/reset:
+    post:
+      consumes:
+      - application/json
+      description: Reset Argon2id password hash, revoke all sessions, and activate
+        security cooling-off
+      parameters:
+      - description: Reset password payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.ResetPasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      summary: Reset password using OTP
+      tags:
+      - Auth & Sessions
+  /auth/refresh:
+    post:
+      consumes:
+      - application/json
+      description: Rotate refresh token within device-bound family with reuse detection
+      parameters:
+      - description: Persistent device identifier
+        in: header
+        name: X-Device-Id
+        required: true
+        type: string
+      - description: App attestation token
+        in: header
+        name: X-App-Attestation
+        type: string
+      - description: Refresh token payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.RefreshV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TokenV1Response'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      summary: Refresh opaque token (RTR + grace window)
+      tags:
+      - Auth & Sessions
+  /auth/register:
+    post:
+      consumes:
+      - application/json
+      description: Initiate customer registration under consumer tenant and dispatch
+        verification OTP
+      parameters:
+      - description: Persistent device identifier
+        in: header
+        name: X-Device-Id
+        required: true
+        type: string
+      - description: App attestation token
+        in: header
+        name: X-App-Attestation
+        type: string
+      - description: Registration payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.RegisterV1Request'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      summary: Register CIAM customer (202 anti-enumeration)
+      tags:
+      - Auth & Sessions
+  /auth/register/verify:
+    post:
+      consumes:
+      - application/json
+      description: Verify registration OTP code, create user & membership atomically,
+        and return opaque tokens
+      parameters:
+      - description: Persistent device identifier
+        in: header
+        name: X-Device-Id
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
+      - description: OTP verification payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.VerifyRegistrationV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TokenV1Response'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      summary: Verify registration OTP & issue tokens
+      tags:
+      - Auth & Sessions
+  /auth/sso/{provider}/authorize:
+    get:
+      description: Generate PKCE authorization URL for an external OIDC provider
+      parameters:
+      - description: IDP provider alias
+        in: path
+        name: provider
+        required: true
+        type: string
+      - description: Tenant slug
+        in: query
+        name: tenant
+        type: string
+      - description: Callback redirect URI
+        in: query
+        name: redirect_uri
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  additionalProperties: true
+                  type: object
+              type: object
+      summary: Start Workforce OIDC SSO
+      tags:
+      - Workforce SSO
+  /auth/sso/{provider}/callback:
+    post:
+      consumes:
+      - application/json
+      description: Exchange authorization code and PKCE state for internal opaque
+        session tokens
+      parameters:
+      - description: IDP provider alias
+        in: path
+        name: provider
+        required: true
+        type: string
+      - description: Device identifier
+        in: header
+        name: X-Device-Id
+        type: string
+      - description: Tenant slug
+        in: query
+        name: tenant
+        type: string
+      - description: SSO callback payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.SSOCallbackRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TokenV1Response'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      summary: Complete Workforce OIDC SSO
+      tags:
+      - Workforce SSO
+  /health/live:
+    get:
+      description: Zero-dependency Kubernetes liveness probe (also exposed at /health/live)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Liveness probe
+      tags:
+      - Health
+  /health/ready:
+    get:
+      description: Checks critical and degradable dependencies (also exposed at /health/ready)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Readiness probe
+      tags:
+      - Health
+  /internal/.well-known/jwks.json:
+    get:
+      description: Return active EdDSA public keys for verifying X-Internal-Identity-JWT
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Get internal Phantom JWT JWKS
+      tags:
+      - Internal & Service Clients
+  /internal/introspect:
+    post:
+      consumes:
+      - application/json
+      description: RFC 7662 token introspection returning extended IAM claims and
+        60s EdDSA Phantom JWT
+      parameters:
+      - description: Service Client ID
+        in: header
+        name: X-Client-Id
+        required: true
+        type: string
+      - description: Service Client Secret
+        in: header
+        name: X-Client-Secret
+        type: string
+      - description: Client TLS certificate SHA-256 thumbprint
+        in: header
+        name: X-Client-Cert-Thumbprint
+        type: string
+      - description: Token to introspect
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.IntrospectRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      summary: Introspect opaque access token
+      tags:
+      - Internal & Service Clients
+  /internal/service-clients:
+    get:
+      description: List all service clients registered under the caller tenant
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.ServiceClientResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List service clients
+      tags:
+      - Internal & Service Clients
+    post:
+      consumes:
+      - application/json
+      description: Create an internal service client within the caller tenant (secret
+        returned once)
+      parameters:
+      - description: Service client payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateServiceClientRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  additionalProperties:
+                    type: string
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Create machine service client
+      tags:
+      - Internal & Service Clients
+  /internal/service-clients/{client_id}:
+    delete:
+      description: Permanently delete a machine service client within caller tenant
+      parameters:
+      - description: Service Client ID
+        in: path
+        name: client_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete service client
+      tags:
+      - Internal & Service Clients
+    get:
+      description: Fetch a service client within the caller tenant
+      parameters:
+      - description: Service Client ID
+        in: path
+        name: client_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.ServiceClientResponse'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Get service client detail
+      tags:
+      - Internal & Service Clients
+    patch:
+      consumes:
+      - application/json
+      description: Update name, allowed scopes, or mTLS thumbprint for a service client
+      parameters:
+      - description: Service Client ID
+        in: path
+        name: client_id
+        required: true
+        type: string
+      - description: Service client update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateServiceClientRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.ServiceClientResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Update service client
+      tags:
+      - Internal & Service Clients
+  /internal/service-clients/{client_id}/revoke:
+    post:
+      description: Immediately revoke a machine service client
+      parameters:
+      - description: Service Client ID
+        in: path
+        name: client_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Revoke service client
+      tags:
+      - Internal & Service Clients
+  /internal/service-clients/{client_id}/rotate-secret:
+    post:
+      description: Promote primary secret to secondary grace slot and issue a new
+        primary secret
+      parameters:
+      - description: Service Client ID
+        in: path
+        name: client_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  additionalProperties:
+                    type: string
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Rotate service client secret
+      tags:
+      - Internal & Service Clients
+  /notification-rules:
+    get:
+      description: Return configured security notification alert rules
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.NotificationRuleResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List notification rules
+      tags:
+      - Audit & Notifications
+    post:
+      consumes:
+      - application/json
+      description: Create an alerting rule for security/governance events
+      parameters:
+      - description: Notification rule payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateNotificationRuleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.NotificationRuleResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Create notification rule
+      tags:
+      - Audit & Notifications
+  /notifications:
+    get:
+      description: Return security notifications for the authenticated user
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.NotificationResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List user notifications
+      tags:
+      - Audit & Notifications
+  /permissions:
+    get:
+      description: Return all baseline IAM permission definitions
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.PermissionResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List catalog permissions
+      tags:
+      - Roles & Permissions
+  /policies:
+    get:
+      description: List configured ABAC/CEL authorization policies
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.PolicyResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List authorization policies
+      tags:
+      - Policies
+    post:
+      consumes:
+      - application/json
+      description: Create a new authorization policy rule
+      parameters:
+      - description: Policy payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreatePolicyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.PolicyResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Create authorization policy
+      tags:
+      - Policies
+  /policies/{id}:
+    delete:
+      description: Delete an authorization policy by ID
+      parameters:
+      - description: Policy ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete authorization policy
+      tags:
+      - Policies
+    patch:
+      consumes:
+      - application/json
+      description: Update an existing authorization policy rule
+      parameters:
+      - description: Policy ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Policy update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreatePolicyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.PolicyResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Update authorization policy
+      tags:
+      - Policies
+  /policies/evaluate:
+    post:
+      consumes:
+      - application/json
+      description: Simulate policy evaluation for a user, resource, and action
+      parameters:
+      - description: Evaluation input
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.EvaluatePolicyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.PolicyEvaluationResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Evaluate policy decision
+      tags:
+      - Policies
+  /reports/access-summary:
+    get:
+      description: Return aggregate user/role/access statistics
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  additionalProperties: true
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Get access governance summary report
+      tags:
+      - Reports
+  /reports/risk-score-trend:
+    get:
+      description: Return aggregate adaptive risk trend metrics
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  additionalProperties: true
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Get risk score trend report
+      tags:
+      - Reports
+  /roles:
+    get:
+      description: Return roles belonging to the authenticated caller tenant
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.RoleResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List roles in caller tenant
+      tags:
+      - Roles & Permissions
+    post:
+      consumes:
+      - application/json
+      description: Create a custom role in the caller tenant and assign initial permissions
+      parameters:
+      - description: Create role payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateRoleRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.RoleResponse'
+              type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Create custom role
+      tags:
+      - Roles & Permissions
+  /roles/{id}:
+    delete:
+      description: Delete a non-system role within the caller tenant
+      parameters:
+      - description: Role ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete custom role
+      tags:
+      - Roles & Permissions
+    get:
+      description: Fetch role details and assigned permission codes within caller
+        tenant
+      parameters:
+      - description: Role ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.RoleResponse'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Get role by ID
+      tags:
+      - Roles & Permissions
+    patch:
+      consumes:
+      - application/json
+      description: Update displayName, description, or permissions of a non-system
+        role in caller tenant
+      parameters:
+      - description: Role ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update role payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateRoleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.RoleResponse'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Update custom role
+      tags:
+      - Roles & Permissions
+  /roles/assign/{id}:
+    post:
+      consumes:
+      - application/json
+      description: Assign a role to a user ID or tenant membership ID in the caller
+        tenant
+      parameters:
+      - description: User ID or Membership ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Assign role payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.AssignRoleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Assign role to user/membership
+      tags:
+      - Roles & Permissions
+  /sessions:
+    get:
+      description: List up to 4 active device sessions (accepts full Bearer or 409
+        limited_action_token)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.SessionResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List active device sessions
+      tags:
+      - Auth & Sessions
+  /sessions/{session_id}:
+    delete:
+      description: Revoke a target active device session and release its slot (accepts
+        full Bearer or limited_action_token)
+      parameters:
+      - description: Session ID
+        in: path
+        name: session_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Revoke a device session
+      tags:
+      - Auth & Sessions
+  /tenants:
+    get:
+      description: List onboarded tenants (optionally including purging tenants)
+      parameters:
+      - description: Include purging tenants
+        in: query
+        name: includeDeleted
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.TenantResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List tenants
+      tags:
+      - Tenants
+    post:
+      consumes:
+      - application/json
+      description: Onboard a new tenant (requires platform kill-switch permission)
+      parameters:
+      - description: Tenant payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateTenantRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TenantResponse'
+              type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Create tenant
+      tags:
+      - Tenants
+  /tenants/{tid}:
+    delete:
+      description: Marks non-default tenant as purging and revokes all active tenant
+        sessions (requires Step-Up MFA < 5m)
+      parameters:
+      - description: Tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Soft-delete tenant & kill-switch sessions
+      tags:
+      - Tenants
+    get:
+      description: Retrieve a tenant profile and security policy
+      parameters:
+      - description: Tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TenantResponse'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Get tenant detail
+      tags:
+      - Tenants
+    patch:
+      consumes:
+      - application/json
+      description: Update tenant name or data residency region
+      parameters:
+      - description: Tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Tenant update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateTenantRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TenantResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Update tenant profile
+      tags:
+      - Tenants
+  /tenants/{tid}/idp-configs:
+    put:
+      consumes:
+      - application/json
+      description: Create or update external OIDC provider configuration for a tenant
+      parameters:
+      - description: Tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: OIDC IDP configuration
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpsertIDPRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  additionalProperties: true
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Configure tenant OIDC identity provider
+      tags:
+      - Tenants
+  /tenants/{tid}/security-policy:
+    put:
+      consumes:
+      - application/json
+      description: Replace security policy JSON and increment tenant authz epoch
+      parameters:
+      - description: Tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Security policy payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateSecurityPolicyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  additionalProperties: true
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Update tenant security policy
+      tags:
+      - Tenants
+  /users:
+    get:
+      consumes:
+      - application/json
+      description: Get a paginated list of users with search and filter options
+      parameters:
+      - description: Search by name or email
+        in: query
+        name: search
+        type: string
+      - description: Filter by role
+        in: query
+        name: role
+        type: string
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 10
+        description: Page size
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.UserResponse'
+                  type: array
+              type: object
+      summary: List all users with filtering
+      tags:
+      - Identity
+    post:
+      consumes:
+      - application/json
+      description: Create a new user identity in the system
+      parameters:
+      - description: User Enrollment Data
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.EnrollUserRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.UserResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: Enroll a new principal
+      tags:
+      - Identity
+  /users/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Remove a user from the active directory
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Operator ID
+        in: query
+        name: operator
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: Decommission principal
+      tags:
+      - Identity
+    patch:
+      consumes:
+      - application/json
+      description: Patch specific fields of a user identity
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update Data
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateUserRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.UserResponse'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Update principal attributes
+      tags:
+      - Identity
+  /users/{id}/kyc:
+    get:
+      description: Retrieve KYC verification state and submitted document metadata
+        for a user
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.KYCStatusResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Get KYC verification status
+      tags:
+      - KYC
+    patch:
+      consumes:
+      - application/json
+      description: Approve or reject a pending KYC submission
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: KYC review decision
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.KYCReviewRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.KYCStatusResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Review KYC verification
+      tags:
+      - KYC
+    post:
+      consumes:
+      - application/json
+      description: Submit KYC document metadata entries for a user
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: KYC document metadata list
+        in: body
+        name: request
+        required: true
+        schema:
+          items:
+            $ref: '#/definitions/dto.KYCDocumentDTO'
+          type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.KYCStatusResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Submit KYC document metadata
+      tags:
+      - KYC
+schemes:
+- http
+- https
+securityDefinitions:
+  ApiKeyAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

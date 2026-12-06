@@ -17,16 +17,7 @@ func NewAuthHandler(au domain.AuthUsecase) *AuthHandler {
 	return &AuthHandler{authUsecase: au}
 }
 
-// Login godoc
-// @Summary Authenticate principal
-// @Description Log in with email and password to receive a JWT access token
-// @Tags Auth
-// @Accept json
-// @Produce json
-// @Param request body dto.LoginRequest true "Login Credentials"
-// @Success 200 {object} httputil.Response{data=dto.TokenResponse}
-// @Failure 401 {object} httputil.Response
-// @Router /auth/login [post]
+// Login handles legacy authentication requests.
 func (h *AuthHandler) Login(c *fiber.Ctx) error {
 	var req dto.LoginRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -51,16 +42,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Login successful", dtoResp, nil)
 }
 
-// RegisterCustomer godoc
-// @Summary Customer CIAM self-service enrollment
-// @Description Register a new external customer identity and get token
-// @Tags Auth
-// @Accept json
-// @Produce json
-// @Param request body dto.RegisterCustomerRequest true "Customer Registration Data"
-// @Success 201 {object} httputil.Response{data=dto.TokenResponse}
-// @Failure 400 {object} httputil.Response
-// @Router /auth/register [post]
+// RegisterCustomer handles legacy customer registration.
 func (h *AuthHandler) RegisterCustomer(c *fiber.Ctx) error {
 	var req dto.RegisterCustomerRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -84,15 +66,7 @@ func (h *AuthHandler) RegisterCustomer(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Customer registration successful", dtoResp, nil)
 }
 
-// Logout godoc
-// @Summary Terminate session
-// @Description Invalidate the current access token
-// @Tags Auth
-// @Accept json
-// @Produce json
-// @Success 200 {object} httputil.Response
-// @Security ApiKeyAuth
-// @Router /auth/logout [post]
+// Logout terminates a legacy JWT session.
 func (h *AuthHandler) Logout(c *fiber.Ctx) error {
 	token := strings.TrimPrefix(c.Get("Authorization"), "Bearer ")
 	err := h.authUsecase.Logout(c.Context(), token)
@@ -103,15 +77,7 @@ func (h *AuthHandler) Logout(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Logout successful", nil, nil)
 }
 
-// Me godoc
-// @Summary Get current principal info
-// @Description Retrieve details of the currently authenticated user
-// @Tags Auth
-// @Accept json
-// @Produce json
-// @Success 200 {object} httputil.Response{data=dto.UserResponse}
-// @Security ApiKeyAuth
-// @Router /auth/me [get]
+// Me returns legacy current principal info.
 func (h *AuthHandler) Me(c *fiber.Ctx) error {
 	token := strings.TrimPrefix(c.Get("Authorization"), "Bearer ")
 	user, err := h.authUsecase.Me(c.Context(), token)

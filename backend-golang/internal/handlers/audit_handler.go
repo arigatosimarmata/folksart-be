@@ -17,6 +17,16 @@ func NewAuditHandler(au domain.AuditUsecase) *AuditHandler {
 	return &AuditHandler{auditUsecase: au}
 }
 
+// ListAuditLogs godoc
+// @Summary List tamper-evident audit logs
+// @Description Query immutable audit log records filtered by severity and limit
+// @Tags Audit & Notifications
+// @Produce json
+// @Param severity query string false "Filter by severity"
+// @Param limit query int false "Max rows" default(50)
+// @Success 200 {object} httputil.Response{data=[]dto.AuditLogResponse}
+// @Security BearerAuth
+// @Router /audit-logs [get]
 func (h *AuditHandler) ListAuditLogs(c *fiber.Ctx) error {
 	severity := c.Query("severity")
 	limitStr := c.Query("limit", "50")
@@ -53,6 +63,16 @@ func (h *AuditHandler) ListAuditLogs(c *fiber.Ctx) error {
 	})
 }
 
+// CreateLog godoc
+// @Summary Record immutable audit event
+// @Description Append a hash-chained audit event into audit_logs
+// @Tags Audit & Notifications
+// @Accept json
+// @Produce json
+// @Param request body dto.CreateAuditLogRequest true "Audit log payload"
+// @Success 200 {object} httputil.Response{data=dto.AuditLogResponse}
+// @Security BearerAuth
+// @Router /audit-logs [post]
 func (h *AuditHandler) CreateLog(c *fiber.Ctx) error {
 	var req dto.CreateAuditLogRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -85,6 +105,14 @@ func (h *AuditHandler) CreateLog(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Audit log created successfully", res, nil)
 }
 
+// SignLogs godoc
+// @Summary Verify and sign audit hash chain
+// @Description Verify audit log chain integrity and produce signature summary
+// @Tags Audit & Notifications
+// @Produce json
+// @Success 200 {object} httputil.Response{data=map[string]interface{}}
+// @Security BearerAuth
+// @Router /audit-logs/sign [post]
 func (h *AuditHandler) SignLogs(c *fiber.Ctx) error {
 	res, err := h.auditUsecase.SignAndVerifyLogs(c.Context())
 	if err != nil {

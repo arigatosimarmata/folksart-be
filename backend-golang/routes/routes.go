@@ -167,10 +167,26 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 
 	if hc.RoleHandler != nil {
 		roles := protected.Group("/roles")
-		roles.Get("/", hc.RoleHandler.ListRoles)
-		roles.Post("/", hc.RoleHandler.CreateRole)
-		roles.Post("/assign/:id", hc.RoleHandler.AssignUserRole)
-		protected.Get("/permissions", hc.RoleHandler.ListPermissions)
+		if hc.AuthZEvaluator != nil {
+			permRead := middleware.RequirePermission(hc.AuthZEvaluator, "rbac:role:read")
+			permManage := middleware.RequirePermission(hc.AuthZEvaluator, "rbac:role:manage")
+			permAssign := middleware.RequirePermission(hc.AuthZEvaluator, "rbac:role:assign")
+			roles.Get("/", permRead, hc.RoleHandler.ListRoles)
+			roles.Get("/:id", permRead, hc.RoleHandler.GetRole)
+			roles.Post("/", permManage, hc.RoleHandler.CreateRole)
+			roles.Patch("/:id", permManage, hc.RoleHandler.UpdateRole)
+			roles.Delete("/:id", permManage, hc.RoleHandler.DeleteRole)
+			roles.Post("/assign/:id", permAssign, hc.RoleHandler.AssignUserRole)
+			protected.Get("/permissions", permRead, hc.RoleHandler.ListPermissions)
+		} else {
+			roles.Get("/", hc.RoleHandler.ListRoles)
+			roles.Get("/:id", hc.RoleHandler.GetRole)
+			roles.Post("/", hc.RoleHandler.CreateRole)
+			roles.Patch("/:id", hc.RoleHandler.UpdateRole)
+			roles.Delete("/:id", hc.RoleHandler.DeleteRole)
+			roles.Post("/assign/:id", hc.RoleHandler.AssignUserRole)
+			protected.Get("/permissions", hc.RoleHandler.ListPermissions)
+		}
 	}
 
 	if hc.ARHandler != nil {

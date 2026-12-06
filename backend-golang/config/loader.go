@@ -138,7 +138,7 @@ func Load() (Config, error) {
 		Port:            getEnv("DB_PORT", "3306"),
 		User:            getEnv("DB_USER", "root"),
 		Password:        getEnvAllowEmpty("DB_PASSWORD", ""),
-		Name:            getEnv("DB_NAME", "iam_governance"),
+		Name:            getEnv("DB_NAME", "folksart_iam"),
 		SSLMode:         getEnv("DB_SSL_MODE", "disable"),
 		MaxOpenConns:    getEnvInt("DB_MAX_OPEN_CONNS", 35),
 		MaxIdleConns:    getEnvInt("DB_MAX_IDLE_CONNS", 15),

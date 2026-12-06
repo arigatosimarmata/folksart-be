@@ -16,6 +16,16 @@ func NewSSOHandler(uc *usecases.SSOUsecase) *SSOHandler {
 	return &SSOHandler{uc: uc}
 }
 
+// Authorize godoc
+// @Summary Start Workforce OIDC SSO
+// @Description Generate PKCE authorization URL for an external OIDC provider
+// @Tags Workforce SSO
+// @Produce json
+// @Param provider path string true "IDP provider alias"
+// @Param tenant query string false "Tenant slug"
+// @Param redirect_uri query string false "Callback redirect URI"
+// @Success 200 {object} httputil.Response{data=map[string]interface{}}
+// @Router /auth/sso/{provider}/authorize [get]
 func (h *SSOHandler) Authorize(c *fiber.Ctx) error {
 	provider := c.Params("provider")
 	tenantSlug := c.Query("tenant")
@@ -27,6 +37,19 @@ func (h *SSOHandler) Authorize(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "OIDC authorization URL generated", res, nil)
 }
 
+// Callback godoc
+// @Summary Complete Workforce OIDC SSO
+// @Description Exchange authorization code and PKCE state for internal opaque session tokens
+// @Tags Workforce SSO
+// @Accept json
+// @Produce json
+// @Param provider path string true "IDP provider alias"
+// @Param X-Device-Id header string false "Device identifier"
+// @Param tenant query string false "Tenant slug"
+// @Param request body dto.SSOCallbackRequest true "SSO callback payload"
+// @Success 200 {object} httputil.Response{data=dto.TokenV1Response}
+// @Failure 401 {object} httputil.Response
+// @Router /auth/sso/{provider}/callback [post]
 func (h *SSOHandler) Callback(c *fiber.Ctx) error {
 	provider := c.Params("provider")
 	tenantSlug := c.Query("tenant")

@@ -173,7 +173,7 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 	userUsecase := usecases.NewUserUsecase(userRepo, auditRepo)
 	auditUsecase := usecases.NewAuditUsecase(auditRepo)
 	legacyAuthUsecase := usecases.NewAuthUsecase(userRepo, sessionRepo, arthapayClient)
-	roleUsecase := usecases.NewRoleUsecase(roleRepo, permRepo)
+	roleUsecase := usecases.NewRoleUsecaseWithInvalidation(roleRepo, permRepo, sessionStore, authzCache)
 	arUsecase := usecases.NewAccessRequestUsecase(arRepo, roleRepo, uow)
 	kycUsecase := usecases.NewKYCUsecase(kycRepo, userRepo)
 	policyUsecase := usecases.NewPolicyUsecase(policyRepo, userRepo)
@@ -192,6 +192,9 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 		degradableChecks["mysql_replica"] = func(c context.Context) error { return replicaDB.PingContext(c) }
 	}
 	healthHandler := handlers.NewHealthHandler(cfg.AppName, cfg.Version, criticalChecks, degradableChecks)
+	healthHandler.SetWarnLogger(func(check string, err error) {
+		appLogger.Warn("degradable health check failed", zap.String("check", check), zap.Error(err))
+	})
 
 	// Hardened Fiber v2 Configuration (Runtime Resilience Spec Bab 1)
 	app := fiber.New(fiber.Config{

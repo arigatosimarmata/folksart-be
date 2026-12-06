@@ -15,6 +15,14 @@ func NewNotificationHandler(u domain.NotificationUsecase) *NotificationHandler {
 	return &NotificationHandler{usecase: u}
 }
 
+// ListRules godoc
+// @Summary List notification rules
+// @Description Return configured security notification alert rules
+// @Tags Audit & Notifications
+// @Produce json
+// @Success 200 {object} httputil.Response{data=[]dto.NotificationRuleResponse}
+// @Security BearerAuth
+// @Router /notification-rules [get]
 func (h *NotificationHandler) ListRules(c *fiber.Ctx) error {
 	resp, err := h.usecase.ListRules(c.Context())
 	if err != nil {
@@ -37,6 +45,16 @@ func (h *NotificationHandler) ListRules(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Success", dtos, nil)
 }
 
+// CreateRule godoc
+// @Summary Create notification rule
+// @Description Create an alerting rule for security/governance events
+// @Tags Audit & Notifications
+// @Accept json
+// @Produce json
+// @Param request body dto.CreateNotificationRuleRequest true "Notification rule payload"
+// @Success 200 {object} httputil.Response{data=dto.NotificationRuleResponse}
+// @Security BearerAuth
+// @Router /notification-rules [post]
 func (h *NotificationHandler) CreateRule(c *fiber.Ctx) error {
 	var req dto.CreateNotificationRuleRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -76,6 +94,14 @@ func (h *NotificationHandler) CreateRule(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Notification rule created successfully", res, nil)
 }
 
+// ListNotifications godoc
+// @Summary List user notifications
+// @Description Return security notifications for the authenticated user
+// @Tags Audit & Notifications
+// @Produce json
+// @Success 200 {object} httputil.Response{data=[]dto.NotificationResponse}
+// @Security BearerAuth
+// @Router /notifications [get]
 func (h *NotificationHandler) ListNotifications(c *fiber.Ctx) error {
 	userID, ok := c.Locals("userId").(string)
 	if !ok || userID == "" {

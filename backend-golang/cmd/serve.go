@@ -24,7 +24,12 @@ func init() {
 // @title IAM Governance API
 // @version 1.0
 // @description FolksArt IAM Identity Governance Suite API server.
+// @host localhost:8080
+// @schemes http https
 // @BasePath /api/v1
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
 // @securityDefinitions.apikey ApiKeyAuth
 // @in header
 // @name Authorization

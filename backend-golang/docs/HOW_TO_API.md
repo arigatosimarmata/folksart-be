@@ -52,9 +52,16 @@ go run . serve
 ```
 
 Verifikasi kesehatan server:
-- Liveness: `GET http://localhost:8080/health/live`
-- Readiness: `GET http://localhost:8080/health/ready`
+- Liveness: `GET http://localhost:8080/health/live` (`{"status":"ok", ...}`)
+- Readiness: `GET http://localhost:8080/health/ready` (`status`: `"ready"` / `"degraded"` / `"shutting_down"` / `"not_ready"`)
 - Prometheus Metrics: `GET http://localhost:8080/metrics`
+- Swagger OpenAPI JSON: `GET http://localhost:8080/swagger/doc.json` (`host: localhost:8080`)
+
+### 2.3 Local Dev Runtime Notes (Port `8080`)
+- **Port Standar:** Runtime lokal & Insomnia distandardisasi di `PORT=8080` (`root_url=http://localhost:8080`, `base_url=http://localhost:8080/api/v1`).
+- **Database DSN:** Default `DB_NAME` & `DB_REPLICA_NAME` adalah `folksart_iam` (`charset=utf8mb4&collation=utf8mb4_0900_ai_ci&parseTime=true&loc=UTC&multiStatements=false` saat runtime; `multiStatements=true` khusus CLI migrasi).
+- **Readiness 4 Check Lokal:** Bila `DB_REPLICA_HOST` dikosongkan pada environment lokal, check `mysql_replica` otomatis dilewati sehingga `/health/ready` menampilkan 4 check (`mysql_primary`, `redis_session`, `redis_authz_cache`, `kms_keys`).
+- **Single Redis Lokal:** Jika memakai 1 instance Redis (`127.0.0.1:6379`), pisahkan menjadi `REDIS_SESSION_DB=0` dan `REDIS_AUTHZ_DB=1`.
 
 ---
 
@@ -107,6 +114,7 @@ Verifikasi kesehatan server:
   - `POST /api/v1/internal/service-clients/{client_id}/revoke`
   - `DELETE /api/v1/internal/service-clients/{client_id}`
 
-### D. CRUD Directory Users & Policies (`6.` & `8.`)
+### D. CRUD Roles, Directory Users & Policies (`6.`, `7.`, `8.`)
+- **Roles:** `GET /roles`, `GET /roles/{id}`, `POST /roles`, `PATCH /roles/{id}`, `DELETE /roles/{id}` (system role dilindungi `403`), `POST /roles/assign/{id}`, `GET /permissions`
 - **Users:** `GET /users`, `POST /users`, `PATCH /users/{id}`, `DELETE /users/{id}`
 - **Policies:** `GET /policies`, `POST /policies`, `PATCH /policies/{id}`, `DELETE /policies/{id}`, `POST /policies/evaluate`
