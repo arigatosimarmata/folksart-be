@@ -20,13 +20,14 @@ type VerifyRegistrationV1Request struct {
 }
 
 type LoginV1Request struct {
-	TenantSlug string `json:"tenantSlug"`
-	Identifier string `json:"identifier"`
-	Email      string `json:"email"`
-	Password   string `json:"password"`
-	TOTPCode   string `json:"totpCode"`
-	DeviceName string `json:"deviceName"`
-	DeviceType string `json:"deviceType"`
+	TenantSlug   string `json:"tenantSlug"`
+	Identifier   string `json:"identifier"`
+	Email        string `json:"email"`
+	Password     string `json:"password"`
+	TOTPCode     string `json:"totpCode"`
+	RecoveryCode string `json:"recoveryCode"`
+	DeviceName   string `json:"deviceName"`
+	DeviceType   string `json:"deviceType"`
 }
 
 type RefreshV1Request struct {
@@ -90,17 +91,27 @@ type UpdateSecurityPolicyRequest struct {
 }
 
 type UpsertIDPRequest struct {
-	ProviderAlias string `json:"providerAlias"`
-	IssuerURL     string `json:"issuerUrl"`
-	ClientID      string `json:"clientId"`
-	ClientSecret  string `json:"clientSecret"`
-	JWKSUri       string `json:"jwksUri"`
+	ProviderAlias   string   `json:"providerAlias"`
+	Protocol        string   `json:"protocol"`
+	IssuerURL       string   `json:"issuerUrl"`
+	ClientID        string   `json:"clientId"`
+	ClientSecret    string   `json:"clientSecret"`
+	JWKSUri         string   `json:"jwksUri"`
+	SAMLMetadataXML string   `json:"samlMetadataXml"`
+	IPAllowlist     []string `json:"ipAllowlist"`
+}
+
+type UpsertSCIMConfigRequest struct {
+	ProviderAlias string   `json:"providerAlias"`
+	IPAllowlist   []string `json:"ipAllowlist"`
 }
 
 type SSOCallbackRequest struct {
-	State       string `json:"state"`
-	Code        string `json:"code"`
-	RedirectURI string `json:"redirectUri"`
+	State        string `json:"state"`
+	Code         string `json:"code"`
+	RedirectURI  string `json:"redirectUri"`
+	SAMLResponse string `json:"samlResponse"`
+	RelayState   string `json:"relayState"`
 }
 
 type TokenV1Response struct {
@@ -110,6 +121,40 @@ type TokenV1Response struct {
 	ExpiresIn    int           `json:"expiresIn"`
 	SessionID    string        `json:"sessionId,omitempty"`
 	User         *UserResponse `json:"user,omitempty"`
+}
+
+type CurrentUserResponse struct {
+	*UserResponse
+	ActorType       string   `json:"actorType"`
+	MFAEnabled      bool     `json:"mfaEnabled"`
+	WalletRef       string   `json:"walletRef,omitempty"`
+	CoolingOffUntil *string  `json:"coolingOffUntil,omitempty"`
+	Scopes          []string `json:"scopes"`
+}
+
+type WebAuthnRegisterBeginRequest struct {
+	RPID   string `json:"rpId"`
+	RPName string `json:"rpName"`
+}
+
+type WebAuthnRegisterFinishRequest struct {
+	ChallengeID    string `json:"challengeId"`
+	Label          string `json:"label"`
+	CredentialID   string `json:"credentialId"`
+	ClientDataJSON string `json:"clientDataJson"`
+	PublicKeySPKI  string `json:"publicKeySpki"`
+}
+
+type WebAuthnAssertBeginRequest struct {
+	RPID string `json:"rpId"`
+}
+
+type WebAuthnAssertFinishRequest struct {
+	ChallengeID       string `json:"challengeId"`
+	CredentialID      string `json:"credentialId"`
+	ClientDataJSON    string `json:"clientDataJson"`
+	AuthenticatorData string `json:"authenticatorData"`
+	Signature         string `json:"signature"`
 }
 
 type UpdateTenantRequest struct {

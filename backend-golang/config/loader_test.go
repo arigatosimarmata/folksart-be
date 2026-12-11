@@ -105,6 +105,11 @@ func TestLoadConfigMissingAndMalformedFile(t *testing.T) {
 
 func TestValidateRejectsUnsafeProductionDefaults(t *testing.T) {
 	isolateLoggingConfig(t)
+	t.Setenv("OTP_PRIMARY_URL", "")
+	t.Setenv("OTP_BACKUP_URL", "")
+	t.Setenv("OTP_RESEND_API_KEY", "")
+	t.Setenv("OTP_RESEND_FROM", "")
+	t.Setenv("OTP_STUB_DELIVERY", "true")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
@@ -126,8 +131,32 @@ func TestValidateRejectsUnsafeProductionDefaults(t *testing.T) {
 		t.Fatal("expected production validation to reject OTP stub delivery")
 	}
 	cfg.OTP.StubDelivery = false
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected production validation to require a real OTP provider")
+	}
+	cfg.OTP.PrimaryURL = "https://otp.example.test"
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("valid production config rejected: %v", err)
+	}
+}
+
+func TestOTPConfigValidatesProviderAndTransport(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cfg   OTPConfig
+		valid bool
+	}{
+		{"resend", OTPConfig{ResendAPIKey: "test", ResendFrom: "FolksArt <auth@example.test>"}, true},
+		{"sender missing", OTPConfig{ResendAPIKey: "test"}, false},
+		{"ambiguous primary", OTPConfig{PrimaryURL: "https://otp.example.test", ResendAPIKey: "test", ResendFrom: "auth@example.test"}, false},
+		{"cleartext fallback", OTPConfig{ResendAPIKey: "test", ResendFrom: "auth@example.test", BackupURL: "http://otp.example.test"}, false},
+		{"secure fallback", OTPConfig{BackupURL: "https://otp.example.test"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.cfg.validate(true); (err == nil) != tc.valid {
+				t.Fatalf("valid=%v, got %v", tc.valid, err)
+			}
+		})
 	}
 }
 
@@ -206,5 +235,60 @@ func TestDefaultDBNameAndDSNSync(t *testing.T) {
 	migDSN := BuildMySQLDSN(cfg.MySQLPrimary, true)
 	if !strings.Contains(migDSN, "multiStatements=true") {
 		t.Fatalf("migration DSN missing multiStatements=true: %s", migDSN)
+	}
+	if cfg.ArthaPayBaseURL != "http://localhost:8085" {
+		t.Fatalf("expected default ARTHAPAY_BASE_URL=http://localhost:8085, got %q", cfg.ArthaPayBaseURL)
+	}
+
+	t.Setenv("REDIS_SESSION_ADDR", "127.0.0.1:6379")
+	t.Setenv("REDIS_AUTHZ_ADDR", "127.0.0.1:6379")
+	cfgSharedRedis, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfgSharedRedis.RedisAuthZ.Addr != "127.0.0.1:6379" || cfgSharedRedis.RedisAuthZ.DB != 1 {
+		t.Fatalf("expected shared Redis AuthZ to default DB=1, got addr=%q db=%d", cfgSharedRedis.RedisAuthZ.Addr, cfgSharedRedis.RedisAuthZ.DB)
+	}
+}
+
+func TestArthaPayBaseURLDisabledInProductionOrWhenExplicitlyEmpty(t *testing.T) {
+	isolateLoggingConfig(t)
+	dir := t.TempDir()
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(previous) })
+
+	t.Setenv("ENVIRONMENT", "production")
+	cfgProdUnset, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfgProdUnset.ArthaPayBaseURL != "" {
+		t.Fatalf("expected empty ARTHAPAY_BASE_URL in production when unset, got %q", cfgProdUnset.ArthaPayBaseURL)
+	}
+
+	t.Setenv("ENVIRONMENT", "development")
+	t.Setenv("ARTHAPAY_BASE_URL", "")
+	cfgDevEmpty, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfgDevEmpty.ArthaPayBaseURL != "" {
+		t.Fatalf("expected explicit empty ARTHAPAY_BASE_URL to disable in development, got %q", cfgDevEmpty.ArthaPayBaseURL)
+	}
+
+	t.Setenv("ENVIRONMENT", "production")
+	t.Setenv("ARTHAPAY_BASE_URL", "https://arthapay.internal")
+	cfgProdSet, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfgProdSet.ArthaPayBaseURL != "https://arthapay.internal" {
+		t.Fatalf("expected explicit ARTHAPAY_BASE_URL preserved in production, got %q", cfgProdSet.ArthaPayBaseURL)
 	}
 }

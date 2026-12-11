@@ -76,6 +76,32 @@ type UserMFAMethod struct {
 	CreatedAt    time.Time
 }
 
+type WebAuthnCredential struct {
+	ID           string
+	UserID       string
+	Label        string
+	CredentialID string
+	PublicKey    []byte
+	SignCounter  uint64
+	CreatedAt    time.Time
+}
+
+type MFAMethodsSummary struct {
+	TOTPEnabled            bool
+	RecoveryCodesRemaining int
+	Passkeys               []WebAuthnCredential
+}
+
+type WebAuthnBeginResponse struct {
+	ChallengeID string
+	Challenge   string
+	RPID        string
+	RPName      string
+	UserID      string
+	UserName    string
+	AllowIDs    []string
+}
+
 type CredentialVerification struct {
 	ID               string
 	UserID           string
@@ -98,18 +124,20 @@ type SessionRepository interface {
 	LookupTokenIndex(ctx context.Context, tokenHash string) (sessionID string, sessionCreatedAt time.Time, tokenKind string, expiresAt time.Time, found bool, err error)
 	RotateSessionTokens(ctx context.Context, sessionID string, createdAt time.Time, oldRefreshHash, newAccessHash, newRefreshHash string, newAccessExp, newRefreshExp time.Time) error
 	ListByUserID(ctx context.Context, userID string) ([]Session, error)
+	HasRecentDevice(ctx context.Context, userID, deviceID string, since time.Time) (bool, error)
 	Revoke(ctx context.Context, id string) error
 	RevokePartitioned(ctx context.Context, id string, createdAt time.Time) error
 	RevokeFamily(ctx context.Context, familyID string) error
 	RevokeAllByUserID(ctx context.Context, userID string) error
+	RevokeByUserInTenant(ctx context.Context, tenantID, userID string) error
 	RevokeOtherUserSessions(ctx context.Context, userID, keepSessionID string) error
 }
 
 type CredentialRepository interface {
 	CreatePendingRegistration(ctx context.Context, reg *PendingRegistration) error
-	GetLatestPendingRegistration(ctx context.Context, tenantID, blindIdx string) (*PendingRegistration, error)
+	GetLatestPendingRegistration(ctx context.Context, tenantID, blindIdx, deviceID string) (*PendingRegistration, error)
 	MarkPendingRegistrationVerified(ctx context.Context, id string) error
-	IncrementPendingAttempts(ctx context.Context, id string) error
+	ReservePendingOTPAttempt(ctx context.Context, id string, limit int) error
 
 	RecordConsents(ctx context.Context, consents []UserConsent) error
 
@@ -122,7 +150,20 @@ type CredentialRepository interface {
 
 	CreateCredentialVerification(ctx context.Context, v *CredentialVerification) error
 	GetLatestCredentialVerification(ctx context.Context, userID, purpose string) (*CredentialVerification, error)
+	ReserveCredentialOTPAttempt(ctx context.Context, id string, limit int) error
 	ConsumeCredentialVerification(ctx context.Context, id string) error
+}
+
+// MFAExtendedRepository handles Fase 2 WebAuthn passkeys and single-use recovery codes.
+type MFAExtendedRepository interface {
+	ReplaceRecoveryCodes(ctx context.Context, userID string, codeHashes []string) error
+	ConsumeRecoveryCode(ctx context.Context, userID, codeHash string) (bool, error)
+	CountUnusedRecoveryCodes(ctx context.Context, userID string) (int, error)
+	CreateWebAuthnCredential(ctx context.Context, cred *WebAuthnCredential) error
+	ListWebAuthnCredentials(ctx context.Context, userID string) ([]WebAuthnCredential, error)
+	GetWebAuthnCredentialByCredID(ctx context.Context, userID, credID string) (*WebAuthnCredential, error)
+	UpdateWebAuthnSignCounter(ctx context.Context, id string, newCounter uint64) error
+	DeleteWebAuthnCredential(ctx context.Context, userID, id string) error
 }
 
 type AuthUsecase interface {
@@ -164,6 +205,7 @@ type LoginV1Input struct {
 	Identifier      string
 	Password        string
 	TOTPCode        string
+	RecoveryCode    string
 	DeviceID        string
 	DeviceName      string
 	DeviceType      string
@@ -197,4 +239,15 @@ type AuthV1Usecase interface {
 
 	RequestContactChange(ctx context.Context, userID, channel, newValue, currentPassword, totpCode string) error
 	VerifyContactChange(ctx context.Context, userID, channel, otpCode string) error
+}
+
+// MFAPhase2Usecase defines Fase 2 WebAuthn/Passkeys & single-use recovery code operations.
+type MFAPhase2Usecase interface {
+	ListMFAMethods(ctx context.Context, userID string) (*MFAMethodsSummary, error)
+	GenerateRecoveryCodes(ctx context.Context, userID string) ([]string, error)
+	BeginWebAuthnRegistration(ctx context.Context, userID, rpID, rpName string) (*WebAuthnBeginResponse, error)
+	FinishWebAuthnRegistration(ctx context.Context, userID, challengeID, label, credentialID, clientDataJSONB64, publicKeySPKIB64, expectedOrigin string) (*WebAuthnCredential, error)
+	DeleteWebAuthnCredential(ctx context.Context, userID, methodID string) error
+	BeginWebAuthnAssertion(ctx context.Context, userID, rpID string) (*WebAuthnBeginResponse, error)
+	FinishWebAuthnAssertion(ctx context.Context, userID, sessionID, challengeID, credentialID, clientDataJSONB64, authenticatorDataB64, signatureB64, expectedOrigin string) error
 }

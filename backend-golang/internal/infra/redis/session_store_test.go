@@ -203,3 +203,89 @@ func TestTwoClusterIsolation_DEG06(t *testing.T) {
 		t.Fatalf("epoch versions corrupted after AuthZ flush: t=%d m=%d err=%v", tVer, mVer, err)
 	}
 }
+
+func TestMonotonicEpochWritesAndMissingReturnsZero(t *testing.T) {
+	store, _, _, _ := newTestStore(t)
+	ctx := context.Background()
+
+	tVer, mVer, rVers, err := store.GetEpochVersions(ctx, "t-miss", "m-miss", []string{"r-miss"})
+	if err != nil || tVer != 0 || mVer != 0 || rVers["r-miss"] != 0 {
+		t.Fatalf("expected 0 for missing epoch keys, got t=%d m=%d r=%d err=%v", tVer, mVer, rVers["r-miss"], err)
+	}
+
+	if err := store.SetTenantEpoch(ctx, "t-mono", 5); err != nil {
+		t.Fatalf("SetTenantEpoch(5) failed: %v", err)
+	}
+	if err := store.SetTenantEpoch(ctx, "t-mono", 3); err != nil {
+		t.Fatalf("SetTenantEpoch(3) unexpected error: %v", err)
+	}
+	if err := store.SetMemberEpoch(ctx, "m-mono", 7); err != nil {
+		t.Fatalf("SetMemberEpoch(7) failed: %v", err)
+	}
+	if err := store.SetMemberEpoch(ctx, "m-mono", 4); err != nil {
+		t.Fatalf("SetMemberEpoch(4) unexpected error: %v", err)
+	}
+	if err := store.SetRoleEpoch(ctx, "r-mono", 2); err != nil {
+		t.Fatalf("SetRoleEpoch(2) failed: %v", err)
+	}
+	if err := store.SetRoleEpoch(ctx, "r-mono", 1); err != nil {
+		t.Fatalf("SetRoleEpoch(1) unexpected error: %v", err)
+	}
+
+	tVer, mVer, rVers, err = store.GetEpochVersions(ctx, "t-mono", "m-mono", []string{"r-mono"})
+	if err != nil || tVer != 5 || mVer != 7 || rVers["r-mono"] != 2 {
+		t.Fatalf("expected monotonic epochs t=5 m=7 r=2, got t=%d m=%d r=%d err=%v", tVer, mVer, rVers["r-mono"], err)
+	}
+
+	if err := store.SetTenantEpoch(ctx, "t-mono", 6); err != nil {
+		t.Fatalf("SetTenantEpoch(6) failed: %v", err)
+	}
+	tVer, _, _, err = store.GetEpochVersions(ctx, "t-mono", "m-mono", nil)
+	if err != nil || tVer != 6 {
+		t.Fatalf("expected tenant epoch advance to 6, got t=%d err=%v", tVer, err)
+	}
+	if err := store.SetTenantEpoch(ctx, "t-mono", 0); err == nil {
+		t.Fatal("expected error writing non-positive epoch version")
+	}
+}
+
+func TestStepUpMFAIsSessionScopedAndExpires(t *testing.T) {
+	store, _, redis, _ := newTestStore(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	save := func(id, hash string, limited bool) {
+		t.Helper()
+		err := store.SaveAccessSession(ctx, hash, domain.SessionCacheRecord{
+			UserID: "same-user", SessionID: id, IsLimitedRevoke: limited, ExpiresAt: now.Add(time.Hour),
+		}, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("session-1", "first", false)
+	save("session-2", "other", false)
+	save("session-1", "limited", true)
+	if err := store.MarkSessionMFA(ctx, "session-1", now); err != nil {
+		t.Fatal(err)
+	}
+	// Rotating an access token for the same session preserves its existing step-up.
+	save("session-1", "rotated", false)
+	for _, key := range []string{"first", "rotated", "other", "limited"} {
+		rec, err := store.GetAccessSession(ctx, key)
+		if err != nil || rec == nil {
+			t.Fatalf("%s: missing record: %v", key, err)
+		}
+		if key == "first" || key == "rotated" {
+			if rec.MFAVerifiedAt == nil || !rec.MFAVerifiedAt.Equal(now) {
+				t.Errorf("%s: expected step-up time", key)
+			}
+		} else if rec.MFAVerifiedAt != nil {
+			t.Errorf("%s: step-up leaked to another token", key)
+		}
+	}
+	redis.FastForward(stepUpValidity)
+	expired, err := store.GetAccessSession(ctx, "rotated")
+	if err != nil || expired == nil || expired.MFAVerifiedAt != nil {
+		t.Fatalf("expected valid access session without expired step-up: %+v %v", expired, err)
+	}
+}

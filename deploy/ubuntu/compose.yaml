@@ -1,0 +1,147 @@
+x-database: &database
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_NAME: folksart_iam
+
+x-backend: &backend
+  image: ${FOLKSART_IMAGE:?set FOLKSART_IMAGE in .env}
+
+services:
+  backend:
+    <<: *backend
+    networks: [default, data]
+    restart: unless-stopped
+    stop_grace_period: 35s
+    environment:
+      <<: *database
+      BIND_HOST: "0.0.0.0"
+      PORT: "8080"
+      ENVIRONMENT: production
+      LOG_TO_FILE: "false"
+      DB_USER: iam_app
+      DB_PASSWORD: ${FOLKSART_DB_PASSWORD:?set FOLKSART_DB_PASSWORD}
+      REDIS_SESSION_ADDR: redis-session:6379
+      REDIS_SESSION_PASSWORD: ${REDIS_SESSION_PASSWORD:?set REDIS_SESSION_PASSWORD}
+      REDIS_AUTHZ_ADDR: redis-authz:6379
+      REDIS_AUTHZ_PASSWORD: ${REDIS_AUTHZ_PASSWORD:?set REDIS_AUTHZ_PASSWORD}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?set CORS_ALLOWED_ORIGINS}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      TOKEN_PEPPER_V1: ${TOKEN_PEPPER_V1:?set TOKEN_PEPPER_V1}
+      BLIND_INDEX_KEY: ${BLIND_INDEX_KEY:?set BLIND_INDEX_KEY}
+      KMS_MASTER_KEY: ${KMS_MASTER_KEY:?set KMS_MASTER_KEY}
+      PHANTOM_JWT_PRIVATE_KEY_HEX: ${PHANTOM_JWT_PRIVATE_KEY_HEX:?set PHANTOM_JWT_PRIVATE_KEY_HEX}
+      INTERNAL_HEALTH_SECRET: ${INTERNAL_HEALTH_SECRET:?set INTERNAL_HEALTH_SECRET}
+      OTP_STUB_DELIVERY: "false"
+      OTP_RESEND_API_KEY: ${OTP_RESEND_API_KEY:-}
+      OTP_RESEND_FROM: ${OTP_RESEND_FROM:-}
+      OTP_PRIMARY_URL: ${OTP_PRIMARY_URL:-}
+      OTP_API_KEY: ${OTP_API_KEY:-}
+      OTP_BACKUP_URL: ${OTP_BACKUP_URL:-}
+      OTP_BACKUP_API_KEY: ${OTP_BACKUP_API_KEY:-}
+      ARTHAPAY_BASE_URL: ${ARTHAPAY_BASE_URL:-http://localhost:8085}
+      ARTHAPAY_WEBHOOK_SECRET: ${ARTHAPAY_WEBHOOK_SECRET:?set ARTHAPAY_WEBHOOK_SECRET}
+      CLAMAV_ADDR: ${CLAMAV_ADDR:-}
+      KYC_STORAGE_DIR: /app/storage/kyc
+    ports:
+      - "127.0.0.1:${FOLKSART_HTTP_PORT:-8080}:8080"
+    volumes:
+      - kyc-data:/app/storage/kyc
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis-session:
+        condition: service_healthy
+      redis-authz:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
+      start_period: 15s
+      interval: 10s
+      timeout: 4s
+      retries: 5
+
+  migrate:
+    <<: *backend
+    networks: [data]
+    profiles: [tools]
+    command: ["migrate", "up"]
+    environment:
+      <<: *database
+      DB_USER: iam_migrator
+      DB_PASSWORD: ${FOLKSART_MIGRATION_PASSWORD:?set FOLKSART_MIGRATION_PASSWORD}
+      LOG_TO_FILE: "false"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    networks: [data]
+    # Give the init script a consistent mode on Docker Engine and Docker Desktop.
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        install -m 0644 /opt/folksart/mysql-init.sh /docker-entrypoint-initdb.d/10-folksart-app.sh
+        exec /usr/local/bin/docker-entrypoint.sh "$$@"
+      - --
+    command: ["mysqld"]
+    environment:
+      MYSQL_DATABASE: folksart_iam
+      MYSQL_USER: iam_migrator
+      MYSQL_PASSWORD: ${FOLKSART_MIGRATION_PASSWORD:?set FOLKSART_MIGRATION_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+      MYSQL_ROOT_HOST: localhost
+      FOLKSART_DB_PASSWORD: ${FOLKSART_DB_PASSWORD:?set FOLKSART_DB_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - type: bind
+        source: ./mysql-init.sh
+        target: /opt/folksart/mysql-init.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$FOLKSART_DB_PASSWORD" mysql --protocol=TCP --host=127.0.0.1 --user=iam_app --database=folksart_iam --execute="SELECT 1" > /dev/null']
+      start_period: 30s
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+  redis-session:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    networks: [data]
+    environment:
+      REDISCLI_AUTH: ${REDIS_SESSION_PASSWORD:?set REDIS_SESSION_PASSWORD}
+    command: ["redis-server", "--requirepass", "${REDIS_SESSION_PASSWORD:?set REDIS_SESSION_PASSWORD}", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-session-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis-authz:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    networks: [data]
+    environment:
+      REDISCLI_AUTH: ${REDIS_AUTHZ_PASSWORD:?set REDIS_AUTHZ_PASSWORD}
+    command: ["redis-server", "--requirepass", "${REDIS_AUTHZ_PASSWORD:?set REDIS_AUTHZ_PASSWORD}", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  data:
+    internal: true
+
+volumes:
+  mysql-data:
+  redis-session-data:
+  kyc-data:

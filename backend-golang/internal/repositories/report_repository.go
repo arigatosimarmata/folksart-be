@@ -12,88 +12,115 @@ type mysqlReportRepository struct {
 	db *sql.DB
 }
 
-// NewReportRepository initializes a MySQL-backed ReportRepository
+// NewReportRepository initializes a tenant-scoped MySQL-backed ReportRepository.
 func NewReportRepository(db *sql.DB) domain.ReportRepository {
 	return &mysqlReportRepository{db: db}
 }
 
-func (r *mysqlReportRepository) GetAccessSummary(ctx context.Context) (*domain.AccessSummary, error) {
+func (r *mysqlReportRepository) GetAccessSummary(ctx context.Context, tenantID string) (*domain.AccessSummary, error) {
 	summary := &domain.AccessSummary{
 		RoleDistribution: make(map[string]int),
 	}
+	exec := getTxOrDB(ctx, r.db)
 
-	// 1. Count Users by Status
-	statusQuery := `SELECT status, COUNT(*) FROM iam_users GROUP BY status`
-	statusRows, err := r.db.QueryContext(ctx, statusQuery)
+	statusRows, err := exec.QueryContext(ctx, `
+		SELECT u.status, tm.status, COUNT(*)
+		FROM iam_users u
+		INNER JOIN tenant_memberships tm ON tm.user_id = u.id
+		WHERE tm.tenant_id = ?
+		GROUP BY u.status, tm.status
+	`, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query user status summary: %w", err)
 	}
 	defer statusRows.Close()
 
 	for statusRows.Next() {
-		var status string
+		var userStatus, memberStatus string
 		var count int
-		if err := statusRows.Scan(&status, &count); err == nil {
+		if err := statusRows.Scan(&userStatus, &memberStatus, &count); err == nil {
 			summary.TotalUsers += count
-			switch status {
-			case "Active":
-				summary.ActiveUsers = count
-			case "Banned":
-				summary.BannedUsers = count
+			if userStatus == "Active" && memberStatus == "active" {
+				summary.ActiveUsers += count
+			} else if userStatus == "Banned" || userStatus == "Suspended" || userStatus == "Deactivated" || memberStatus != "active" {
+				summary.BannedUsers += count
 			}
 		}
 	}
 
-	// 2. Count Suspicious KYC users
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM iam_users WHERE kyc_status = 'Suspicious'`).Scan(&summary.SuspiciousUsers)
+	_ = exec.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM iam_users u
+		INNER JOIN tenant_memberships tm ON tm.user_id = u.id
+		WHERE tm.tenant_id = ? AND u.kyc_status IN ('Suspicious', 'Rejected_Infected')
+	`, tenantID).Scan(&summary.SuspiciousUsers)
 
-	// 3. MFA Enforced Rate
 	var mfaCount int
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM iam_users WHERE mfa_enabled = TRUE`).Scan(&mfaCount)
+	_ = exec.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM iam_users u
+		INNER JOIN tenant_memberships tm ON tm.user_id = u.id
+		WHERE tm.tenant_id = ? AND u.mfa_enabled = TRUE
+	`, tenantID).Scan(&mfaCount)
 	if summary.TotalUsers > 0 {
 		summary.MFAEnforcedRate = float64(mfaCount) / float64(summary.TotalUsers) * 100.0
 	}
 
-	// 4. Role Distribution
-	roleRows, err := r.db.QueryContext(ctx, `SELECT role, COUNT(*) FROM iam_users GROUP BY role`)
+	roleRows, err := exec.QueryContext(ctx, `
+		SELECT r.name, COUNT(*)
+		FROM user_roles ur
+		INNER JOIN tenant_memberships tm ON tm.id = ur.membership_id
+		INNER JOIN roles r ON r.id = ur.role_id
+		WHERE tm.tenant_id = ? AND r.tenant_id = ?
+		  AND (ur.expires_at IS NULL OR ur.expires_at > UTC_TIMESTAMP(6))
+		GROUP BY r.name
+	`, tenantID, tenantID)
 	if err == nil {
 		defer roleRows.Close()
 		for roleRows.Next() {
-			var role string
+			var roleName string
 			var count int
-			if err := roleRows.Scan(&role, &count); err == nil {
-				summary.RoleDistribution[role] = count
+			if err := roleRows.Scan(&roleName, &count); err == nil {
+				summary.RoleDistribution[roleName] = count
 			}
 		}
 	}
 
-	// 5. Pending KYC count
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM kyc_verifications WHERE status = 'Pending'`).Scan(&summary.PendingKYCCount)
-
-	// 6. Pending Access Requests count
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM access_requests WHERE status = 'pending'`).Scan(&summary.PendingAccessReqs)
+	_ = exec.QueryRowContext(ctx, `SELECT COUNT(*) FROM kyc_verifications WHERE tenant_id = ? AND status = 'Pending'`, tenantID).Scan(&summary.PendingKYCCount)
+	_ = exec.QueryRowContext(ctx, `SELECT COUNT(*) FROM access_requests WHERE tenant_id = ? AND status = 'pending'`, tenantID).Scan(&summary.PendingAccessReqs)
 
 	return summary, nil
 }
 
-func (r *mysqlReportRepository) GetRiskTrends(ctx context.Context) ([]domain.RiskTrendItem, error) {
-	query := `SELECT DATE(created_at) as log_date, COUNT(*) as critical_count 
-		FROM audit_logs 
-		WHERE severity = 'Critical' AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-		GROUP BY DATE(created_at) 
-		ORDER BY log_date ASC`
-
-	rows, err := r.db.QueryContext(ctx, query)
+func (r *mysqlReportRepository) GetRiskTrends(ctx context.Context, tenantID string) ([]domain.RiskTrendItem, error) {
+	exec := getTxOrDB(ctx, r.db)
+	rows, err := exec.QueryContext(ctx, `
+		SELECT DATE(created_at) AS log_date, COUNT(*) AS critical_count
+		FROM audit_logs
+		WHERE tenant_id = ? AND severity = 'CRITICAL' AND created_at >= DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 7 DAY)
+		GROUP BY DATE(created_at)
+		ORDER BY log_date ASC
+	`, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query risk trends: %w", err)
 	}
 	defer rows.Close()
 
 	var avgRisk float64
-	_ = r.db.QueryRowContext(ctx, `SELECT IFNULL(AVG(risk_score), 0) FROM iam_users`).Scan(&avgRisk)
+	_ = exec.QueryRowContext(ctx, `
+		SELECT IFNULL(AVG(u.risk_score), 0)
+		FROM iam_users u
+		INNER JOIN tenant_memberships tm ON tm.user_id = u.id
+		WHERE tm.tenant_id = ?
+	`, tenantID).Scan(&avgRisk)
 
 	var highRiskUsers int
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM iam_users WHERE risk_score > 70`).Scan(&highRiskUsers)
+	_ = exec.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM iam_users u
+		INNER JOIN tenant_memberships tm ON tm.user_id = u.id
+		WHERE tm.tenant_id = ? AND u.risk_score > 70
+	`, tenantID).Scan(&highRiskUsers)
 
 	trends := make([]domain.RiskTrendItem, 0)
 	for rows.Next() {

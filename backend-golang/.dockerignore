@@ -1,0 +1,8 @@
+.env*
+.pat*
+.git
+.gocache
+logs
+storage
+bin
+backend-golang

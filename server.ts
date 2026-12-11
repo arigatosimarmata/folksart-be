@@ -175,6 +175,7 @@ function addAuditEntry(actor: string, action: string, target: string, severity: 
 async function startServer() {
   const app = express();
   const PORT = 3000;
+  const host = process.env.BIND_HOST || "127.0.0.1";
 
   // JSON Body Parser Middleware
   app.use(express.json());
@@ -458,7 +459,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  app.listen(PORT, host, () => {
     console.log(`[IAM-CORE] Node.js Service listening persistently on Port ${PORT}`);
   });
 }

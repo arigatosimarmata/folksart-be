@@ -8,7 +8,11 @@ import (
 	"time"
 
 	"folksart-be/backend-golang/config"
+	"folksart-be/backend-golang/internal/clients"
+	"folksart-be/backend-golang/internal/domain"
 	"folksart-be/backend-golang/internal/logger"
+	"folksart-be/backend-golang/internal/repositories"
+	"folksart-be/backend-golang/internal/usecases"
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 )
@@ -31,6 +35,17 @@ func runWorker(appLogger *logger.Logger) error {
 		return err
 	}
 
+	db, err := config.OpenDB(context.Background(), cfg.MySQLPrimary, false)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	outboxRepo := repositories.NewOutboxRepository(db)
+	userRepo := repositories.NewUserRepositoryWithBlindIndex(db, []byte(cfg.Security.BlindIndexKey))
+	arthaPay := clients.NewArthaPayClient(nil, cfg.ArthaPayBaseURL)
+	walletOutbox := usecases.NewWalletOutboxUsecase(outboxRepo, userRepo.(domain.UserAccountLifecycleRepository), arthaPay)
+
 	appLogger.Info("starting IAM background worker",
 		zap.String("version", cfg.Version),
 		zap.Duration("shutdown_timeout", cfg.Shutdown.WorkerTimeout))
@@ -38,21 +53,27 @@ func runWorker(appLogger *logger.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Worker polling loops (Outbox Head-of-Line, KYC AV Scan, Audit Merkle) attach here in Phase 2/3.
-	ticker := time.NewTicker(30 * time.Second)
+	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
-			drainCtx, cancel := context.WithTimeout(context.Background(), cfg.Shutdown.WorkerTimeout)
-			defer cancel()
-			appLogger.Info("worker received shutdown signal, draining in-flight jobs",
-				zap.Time("deadline", time.Now().Add(cfg.Shutdown.WorkerTimeout)))
-			<-drainCtx.Done()
+			appLogger.Info("worker received shutdown signal, draining completed")
 			return nil
 		case <-ticker.C:
-			appLogger.Debug("worker heartbeat")
+			batchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			for range 10 {
+				found, procErr := walletOutbox.ProcessNext(batchCtx, "iam-worker")
+				if procErr != nil {
+					appLogger.Warn("wallet outbox worker deferred event", zap.Error(procErr))
+					break
+				}
+				if !found {
+					break
+				}
+			}
+			cancel()
 		}
 	}
 }

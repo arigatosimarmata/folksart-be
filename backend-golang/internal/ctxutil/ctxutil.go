@@ -24,10 +24,12 @@ type ActorContext struct {
 	ActorType        string // "customer" | "workforce" | "service"
 	Role             string
 	DeviceID         string
-	KYCStatus        string
-	RiskScore        int
-	AuthVersion      int64
-	MFAVerifiedAt    *time.Time
+	KYCStatus          string
+	RiskScore          int
+	AuthVersion        int64
+	AuthZMemberVersion int64
+	AuthZTenantVersion int64
+	MFAVerifiedAt      *time.Time
 	CoolingOffUntil  *time.Time
 	Scopes           []string
 	IsLimitedToken   bool

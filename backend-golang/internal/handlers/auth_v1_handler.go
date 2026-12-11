@@ -1,9 +1,13 @@
 package handlers
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"net/url"
 	"strings"
+	"time"
 
 	"folksart-be/backend-golang/errs"
 	"folksart-be/backend-golang/httputil"
@@ -14,11 +18,43 @@ import (
 )
 
 type AuthV1Handler struct {
-	uc domain.AuthV1Usecase
+	uc                domain.AuthV1Usecase
+	mfa2              domain.MFAPhase2Usecase
+	acceptanceWindow  time.Duration
+	onAcceptanceError func(operation string)
 }
 
-func NewAuthV1Handler(uc domain.AuthV1Usecase) *AuthV1Handler {
-	return &AuthV1Handler{uc: uc}
+func NewAuthV1Handler(uc domain.AuthV1Usecase, acceptanceWindow time.Duration, onAcceptanceError func(string)) *AuthV1Handler {
+	return &AuthV1Handler{uc: uc, acceptanceWindow: acceptanceWindow, onAcceptanceError: onAcceptanceError}
+}
+
+func (h *AuthV1Handler) WithMFAPhase2(mfa2 domain.MFAPhase2Usecase) *AuthV1Handler {
+	h.mfa2 = mfa2
+	return h
+}
+
+// A bounded response window hides differences from account lookup, password hashing,
+// and synchronous OTP delivery. Invalid request and tenant errors remain reportable.
+func (h *AuthV1Handler) acceptAnonymous(c *fiber.Ctx, operation, message string, work func(context.Context) error) error {
+	readyAt := time.Now().Add(h.acceptanceWindow)
+	parent := c.UserContext()
+	ctx, cancel := context.WithDeadline(parent, readyAt.Add(-h.acceptanceWindow/8))
+	err := work(ctx)
+	cancel()
+	if errors.Is(err, errs.ErrBadRequest) || errors.Is(err, errs.ErrValidation) ||
+		errors.Is(err, errs.ErrNotFound) || errors.Is(err, errs.ErrForbidden) {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	if err != nil && h.onAcceptanceError != nil {
+		h.onAcceptanceError(operation)
+	}
+	timer := time.NewTimer(time.Until(readyAt))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-parent.Done():
+	}
+	return httputil.WriteAcceptedResponse(c, message, nil, nil)
 }
 
 // Register godoc
@@ -38,7 +74,7 @@ func (h *AuthV1Handler) Register(c *fiber.Ctx) error {
 	if err := c.BodyParser(&req); err != nil {
 		return httputil.WriteErrorResponse(c, errs.ErrBadRequest)
 	}
-	if err := h.uc.Register(c.UserContext(), domain.RegisterRequestInput{
+	input := domain.RegisterRequestInput{
 		TenantSlug: req.TenantSlug,
 		Name:       req.Name,
 		Email:      req.Email,
@@ -49,11 +85,9 @@ func (h *AuthV1Handler) Register(c *fiber.Ctx) error {
 		IPAddress:  c.IP(),
 		AcceptTOS:  req.AcceptTOS,
 		TOSVersion: req.TOSVersion,
-	}); err != nil {
-		return httputil.WriteErrorResponse(c, err)
 	}
-	// Uniform 202 Accepted (SEC-01 anti-enumeration).
-	return httputil.WriteAcceptedResponse(c, "If registration is eligible, a verification code has been dispatched", nil, nil)
+	return h.acceptAnonymous(c, "register", "If registration is eligible, a verification code has been dispatched",
+		func(ctx context.Context) error { return h.uc.Register(ctx, input) })
 }
 
 // VerifyRegistration godoc
@@ -116,6 +150,7 @@ func (h *AuthV1Handler) Login(c *fiber.Ctx) error {
 		Identifier:      ident,
 		Password:        req.Password,
 		TOTPCode:        req.TOTPCode,
+		RecoveryCode:    req.RecoveryCode,
 		DeviceID:        c.Get("X-Device-Id"),
 		DeviceName:      req.DeviceName,
 		DeviceType:      req.DeviceType,
@@ -177,7 +212,7 @@ func (h *AuthV1Handler) Logout(c *fiber.Ctx) error {
 // @Description Return decrypted profile, actor type, tenant ID, MFA status, KYC status, and cooling-off timestamp
 // @Tags Auth & Sessions
 // @Produce json
-// @Success 200 {object} httputil.Response{data=dto.UserResponse}
+// @Success 200 {object} httputil.Response{data=dto.CurrentUserResponse}
 // @Security BearerAuth
 // @Router /auth/me [get]
 func (h *AuthV1Handler) Me(c *fiber.Ctx) error {
@@ -189,7 +224,18 @@ func (h *AuthV1Handler) Me(c *fiber.Ctx) error {
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}
-	return httputil.WriteSuccessResponse(c, "Success", toUserDTO(u), nil)
+	out := dto.CurrentUserResponse{
+		UserResponse: toUserDTO(u),
+		ActorType:    actor.ActorType,
+		MFAEnabled:   u.MFAEnabled,
+		WalletRef:    u.WalletRef,
+		Scopes:       append([]string{}, actor.Scopes...),
+	}
+	if u.CoolingOffUntil != nil {
+		until := u.CoolingOffUntil.UTC().Format(time.RFC3339)
+		out.CoolingOffUntil = &until
+	}
+	return httputil.WriteSuccessResponse(c, "Success", out, nil)
 }
 
 // Sessions godoc
@@ -259,10 +305,8 @@ func (h *AuthV1Handler) ForgotPassword(c *fiber.Ctx) error {
 	if err := c.BodyParser(&req); err != nil {
 		return httputil.WriteErrorResponse(c, errs.ErrBadRequest)
 	}
-	if err := h.uc.ForgotPassword(c.UserContext(), req.TenantSlug, req.Email, c.IP()); err != nil {
-		return httputil.WriteErrorResponse(c, err)
-	}
-	return httputil.WriteAcceptedResponse(c, "If account exists, password reset instructions have been sent", nil, nil)
+	return h.acceptAnonymous(c, "password_forgot", "If account exists, password reset instructions have been sent",
+		func(ctx context.Context) error { return h.uc.ForgotPassword(ctx, req.TenantSlug, req.Email, c.IP()) })
 }
 
 // ResetPassword godoc
@@ -407,6 +451,182 @@ func (h *AuthV1Handler) VerifyContactChange(c *fiber.Ctx) error {
 		return httputil.WriteErrorResponse(c, err)
 	}
 	return httputil.WriteSuccessResponse(c, "Contact updated; 24h cooling-off period activated", nil, nil)
+}
+
+func (h *AuthV1Handler) MFAMethods(c *fiber.Ctx) error {
+	if h.mfa2 == nil {
+		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
+	}
+	actor, ok := ctxutil.GetActor(c.UserContext())
+	if !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrUnauthorized)
+	}
+	summary, err := h.mfa2.ListMFAMethods(c.UserContext(), actor.UserID)
+	if err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	passkeys := make([]map[string]any, 0, len(summary.Passkeys))
+	for _, p := range summary.Passkeys {
+		passkeys = append(passkeys, map[string]any{
+			"id":           p.ID,
+			"label":        p.Label,
+			"credentialId": p.CredentialID,
+			"signCounter":  p.SignCounter,
+			"createdAt":    p.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	return httputil.WriteSuccessResponse(c, "MFA methods", map[string]any{
+		"totpEnabled":            summary.TOTPEnabled,
+		"recoveryCodesRemaining": summary.RecoveryCodesRemaining,
+		"passkeys":               passkeys,
+	}, nil)
+}
+
+func (h *AuthV1Handler) GenerateRecoveryCodes(c *fiber.Ctx) error {
+	if h.mfa2 == nil {
+		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
+	}
+	actor, ok := ctxutil.GetActor(c.UserContext())
+	if !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrUnauthorized)
+	}
+	codes, err := h.mfa2.GenerateRecoveryCodes(c.UserContext(), actor.UserID)
+	if err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	return httputil.WriteSuccessResponse(c, "Recovery codes generated", map[string]any{
+		"codes": codes,
+		"count": len(codes),
+	}, nil)
+}
+
+func (h *AuthV1Handler) BeginWebAuthnRegister(c *fiber.Ctx) error {
+	if h.mfa2 == nil {
+		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
+	}
+	actor, ok := ctxutil.GetActor(c.UserContext())
+	if !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrUnauthorized)
+	}
+	rpID, ok := webAuthnRP(c.Get("Origin"))
+	if !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrForbidden)
+	}
+	res, err := h.mfa2.BeginWebAuthnRegistration(c.UserContext(), actor.UserID, rpID, "FolksArt IAM")
+	if err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	return httputil.WriteSuccessResponse(c, "WebAuthn registration challenge", map[string]any{
+		"challengeId": res.ChallengeID,
+		"challenge":   res.Challenge,
+		"rpId":        res.RPID,
+		"rpName":      res.RPName,
+		"userId":      res.UserID,
+		"userName":    res.UserName,
+	}, nil)
+}
+
+func (h *AuthV1Handler) FinishWebAuthnRegister(c *fiber.Ctx) error {
+	if h.mfa2 == nil {
+		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
+	}
+	actor, ok := ctxutil.GetActor(c.UserContext())
+	if !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrUnauthorized)
+	}
+	origin := c.Get("Origin")
+	if _, ok := webAuthnRP(origin); !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrForbidden)
+	}
+	var req dto.WebAuthnRegisterFinishRequest
+	if err := c.BodyParser(&req); err != nil {
+		return httputil.WriteErrorResponse(c, errs.ErrBadRequest)
+	}
+	cred, err := h.mfa2.FinishWebAuthnRegistration(
+		c.UserContext(), actor.UserID, req.ChallengeID, req.Label, req.CredentialID, req.ClientDataJSON, req.PublicKeySPKI, origin,
+	)
+	if err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	return httputil.WriteSuccessResponse(c, "Passkey registered", map[string]any{
+		"id":           cred.ID,
+		"label":        cred.Label,
+		"credentialId": cred.CredentialID,
+		"createdAt":    cred.CreatedAt.UTC().Format(time.RFC3339),
+	}, nil)
+}
+
+func (h *AuthV1Handler) DeleteWebAuthn(c *fiber.Ctx) error {
+	if h.mfa2 == nil {
+		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
+	}
+	actor, ok := ctxutil.GetActor(c.UserContext())
+	if !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrUnauthorized)
+	}
+	if err := h.mfa2.DeleteWebAuthnCredential(c.UserContext(), actor.UserID, c.Params("id")); err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	return httputil.WriteSuccessResponse(c, "Passkey removed", nil, nil)
+}
+
+func (h *AuthV1Handler) BeginWebAuthnAuth(c *fiber.Ctx) error {
+	if h.mfa2 == nil {
+		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
+	}
+	actor, ok := ctxutil.GetActor(c.UserContext())
+	if !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrUnauthorized)
+	}
+	rpID, ok := webAuthnRP(c.Get("Origin"))
+	if !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrForbidden)
+	}
+	res, err := h.mfa2.BeginWebAuthnAssertion(c.UserContext(), actor.UserID, rpID)
+	if err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	return httputil.WriteSuccessResponse(c, "WebAuthn assertion challenge", map[string]any{
+		"challengeId": res.ChallengeID,
+		"challenge":   res.Challenge,
+		"rpId":        res.RPID,
+		"allowIds":    res.AllowIDs,
+	}, nil)
+}
+
+func (h *AuthV1Handler) FinishWebAuthnAuth(c *fiber.Ctx) error {
+	if h.mfa2 == nil {
+		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
+	}
+	actor, ok := ctxutil.GetActor(c.UserContext())
+	if !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrUnauthorized)
+	}
+	origin := c.Get("Origin")
+	if _, ok := webAuthnRP(origin); !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrForbidden)
+	}
+	var req dto.WebAuthnAssertFinishRequest
+	if err := c.BodyParser(&req); err != nil {
+		return httputil.WriteErrorResponse(c, errs.ErrBadRequest)
+	}
+	if err := h.mfa2.FinishWebAuthnAssertion(
+		c.UserContext(), actor.UserID, actor.SessionID, req.ChallengeID, req.CredentialID, req.ClientDataJSON, req.AuthenticatorData, req.Signature, origin,
+	); err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	return httputil.WriteSuccessResponse(c, "Passkey verification completed", nil, nil)
+}
+
+func webAuthnRP(rawOrigin string) (string, bool) {
+	origin, err := url.Parse(rawOrigin)
+	if err != nil || origin.Hostname() == "" || origin.User != nil ||
+		origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
+		return "", false
+	}
+	host := origin.Hostname()
+	loopback := host == "localhost" || host == "127.0.0.1" || host == "::1"
+	return host, origin.Scheme == "https" || (origin.Scheme == "http" && loopback)
 }
 
 func toTokenV1DTO(r *domain.TokenResponse) dto.TokenV1Response {

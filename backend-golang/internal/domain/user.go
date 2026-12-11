@@ -50,6 +50,7 @@ type UserFilter struct {
 
 type UserRepository interface {
 	GetByID(ctx context.Context, id string) (*IAMUser, error)
+	GetByIDInTenant(ctx context.Context, tenantID, userID string) (*IAMUser, error)
 	GetByEmail(ctx context.Context, email string) (*IAMUser, error)
 	GetByEmailBlindIdx(ctx context.Context, blindIdx string) (*IAMUser, error)
 	GetByPhoneBlindIdx(ctx context.Context, blindIdx string) (*IAMUser, error)
@@ -64,8 +65,15 @@ type UserRepository interface {
 	SetMFAEnabled(ctx context.Context, id string, enabled bool) error
 }
 
+// UserAccountLifecycleRepository handles Fase 2 wallet linkage and DEK cryptographic erasure.
+type UserAccountLifecycleRepository interface {
+	UpdateWalletRef(ctx context.Context, userID, walletRef string) error
+	EraseUserDEKAndClose(ctx context.Context, userID string, erasedAt time.Time) error
+}
+
 type UserUsecase interface {
 	FetchDirectories(ctx context.Context, filter UserFilter) ([]IAMUser, int, error)
+	GetPrincipal(ctx context.Context, id string) (*IAMUser, error)
 	EnrollPrincipal(ctx context.Context, name, email, role, department, operator string) (*IAMUser, error)
 	PatchPrincipal(ctx context.Context, id string, status, kycStatus *string, riskScore *int, mfaEnabled *bool, operator string) (*IAMUser, error)
 	DecommissionPrincipal(ctx context.Context, id, operator string) error

@@ -1,13 +1,13 @@
-# FolksArt IAM Backend — How-To Guide & API Collection Reference
+# FolksArt IAM Backend — How-To Guide, Frontend Integration, & API Collections
 
-Panduan lengkap menjalankan layanan **FolksArt IAM Governance Suite (`backend-golang`)** secara lokal serta cara menggunakan koleksi API **Insomnia** ([insomnia_collection.json](file:///Users/a2275/Project/artech/project/backend/folksart-be/backend-golang/docs/insomnia_collection.json)).
+Panduan menjalankan layanan **FolksArt IAM Governance Suite (`backend-golang`)** serta referensi integrasi **Frontend**, **Swagger/OpenAPI**, **Postman**, dan **Insomnia**.
 
 ---
 
 ## 1. Prasyarat Infrastruktur Lokal
 
-1. **Go** `1.22+`
-2. **MySQL** `8.0+` (InnoDB, `utf8mb4_0900_ai_ci`)
+1. **Go** `1.26+`
+2. **MySQL** `8.0+` / `8.4` (`InnoDB`, `utf8mb4_0900_ai_ci`)
 3. **2 Instance / Database Redis 7+** (sesuai `ADR-004`):
    - **Redis Session & Control Store** (`maxmemory-policy noeviction`, default `127.0.0.1:6379`)
    - **Redis AuthZ Cache** (`maxmemory-policy allkeys-lru`, default `127.0.0.1:6380`)
@@ -16,7 +16,7 @@ Panduan lengkap menjalankan layanan **FolksArt IAM Governance Suite (`backend-go
 
 ---
 
-## 2. Konfigurasi, Migrasi, Seeding, & Menjalankan Server
+## 2. Konfigurasi, Migrasi (`000001..000007`), Seeding, & Menjalankan Server
 
 Salin contoh konfigurasi dan sesuaikan nilainya di direktori `backend-golang/`:
 
@@ -25,96 +25,64 @@ cd backend-golang
 cp .env.example .env
 ```
 
-### 2.1 Buat Database & Jalankan Migrasi (`golang-migrate`)
-
 ```bash
 # Buat database (jika belum ada)
 mysql -h127.0.0.1 -P3306 -uroot -e "CREATE DATABASE IF NOT EXISTS folksart_iam CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 
-# Jalankan migrasi skema fisik (000001 s.d. 000004)
+# Jalankan migrasi skema fisik (000001 s.d. 000007)
 go run . migrate up
 
 # Isi data baseline idempoten (tenant folksart_consumer, 36 permissions, 10 roles, SoD rules)
 go run . seed
-```
 
-Subcommand CLI lain yang tersedia:
-- `go run . migrate down` — rollback migrasi (staging/dev saja)
-- `go run . migrate force <version>` — pemulihan dirty state
-- `go run . serve` — menjalankan HTTP API server (`PORT=8080`)
-- `go run . scheduler` — menjalankan background cron scheduler
-- `go run . worker` — menjalankan worker asinkron
-
-### 2.2 Jalankan HTTP API Server
-
-```bash
+# Jalankan HTTP API server (default PORT=8080)
 go run . serve
 ```
 
-Verifikasi kesehatan server:
-- Liveness: `GET http://localhost:8080/health/live` (`{"status":"ok", ...}`)
-- Readiness: `GET http://localhost:8080/health/ready` (`status`: `"ready"` / `"degraded"` / `"shutting_down"` / `"not_ready"`)
+Endpoint dokumentasi & observability:
+- Liveness: `GET http://localhost:8080/health/live` (alias `/api/v1/health/live`)
+- Readiness: `GET http://localhost:8080/health/ready` (alias `/api/v1/health/ready`)
 - Prometheus Metrics: `GET http://localhost:8080/metrics`
-- Swagger OpenAPI JSON: `GET http://localhost:8080/swagger/doc.json` (`host: localhost:8080`)
-
-### 2.3 Local Dev Runtime Notes (Port `8080`)
-- **Port Standar:** Runtime lokal & Insomnia distandardisasi di `PORT=8080` (`root_url=http://localhost:8080`, `base_url=http://localhost:8080/api/v1`).
-- **Database DSN:** Default `DB_NAME` & `DB_REPLICA_NAME` adalah `folksart_iam` (`charset=utf8mb4&collation=utf8mb4_0900_ai_ci&parseTime=true&loc=UTC&multiStatements=false` saat runtime; `multiStatements=true` khusus CLI migrasi).
-- **Readiness 4 Check Lokal:** Bila `DB_REPLICA_HOST` dikosongkan pada environment lokal, check `mysql_replica` otomatis dilewati sehingga `/health/ready` menampilkan 4 check (`mysql_primary`, `redis_session`, `redis_authz_cache`, `kms_keys`).
-- **Single Redis Lokal:** Jika memakai 1 instance Redis (`127.0.0.1:6379`), pisahkan menjadi `REDIS_SESSION_DB=0` dan `REDIS_AUTHZ_DB=1`.
+- **Swagger UI:** `GET http://localhost:8080/swagger/index.html`
+- **Swagger / OpenAPI JSON:** `GET http://localhost:8080/swagger/doc.json` ([swagger.json](file:///Users/a2275/Project/artech/project/backend/folksart-be/backend-golang/docs/swagger.json), [swagger.yaml](file:///Users/a2275/Project/artech/project/backend/folksart-be/backend-golang/docs/swagger.yaml))
 
 ---
 
-## 3. Cara Impor & Menggunakan Koleksi Insomnia
+## 3. Impor Koleksi Postman, Insomnia, & OpenAPI Client Lain
 
-1. Buka aplikasi **Insomnia** → **Import** → **From File** → pilih [insomnia_collection.json](file:///Users/a2275/Project/artech/project/backend/folksart-be/backend-golang/docs/insomnia_collection.json).
-2. Pilih environment **Base Environment**. Variabel utama sudah disiapkan:
-   - `root_url`: `http://localhost:8080`
-   - `base_url`: `http://localhost:8080/api/v1`
-   - `device_id`: `dev-insomnia-01`
-   - `tenant_id`: `0193a800-0000-7000-8000-000000000001` (`folksart_consumer`)
-   - `tenant_slug`: `folksart_consumer`
-   - `access_token`, `refresh_token`, `limited_action_token`, `session_id`, `service_client_id`, `service_client_secret`, `otp_code`, `totp_code`.
+1. **Postman (v2.1.0):** Import file [postman_collection.json](file:///Users/a2275/Project/artech/project/backend/folksart-be/backend-golang/docs/postman_collection.json) (`71` request, 8 folder, variabel siap pakai `root_url`, `base_url`, `access_token`, `refresh_token`, `device_id`, `idempotency_key`, dll.).
+2. **Insomnia (v4):** Import file [insomnia_collection.json](file:///Users/a2275/Project/artech/project/backend/folksart-be/backend-golang/docs/insomnia_collection.json) dan pilih **Base Environment**.
+3. **OpenAPI / Codegen (Frontend TypeScript / Orval / OpenAPI Generator):** Gunakan [swagger.json](file:///Users/a2275/Project/artech/project/backend/folksart-be/backend-golang/docs/swagger.json) atau endpoint live `http://localhost:8080/swagger/doc.json`.
 
 ---
 
-## 4. Alur Pengujian End-to-End (How-To)
+## 4. Kontrak Singkat untuk Integrasi Frontend
 
-### A. Registrasi Customer (Anti-Enumeration) & Login Opaque Token
-1. Jalankan **`2. Customer CIAM Auth & Sessions` → `Register Customer (202 Anti-Enumeration)`**.
-   - Header wajib: `X-Device-Id: {{ _.device_id }}`.
-   - Respons selalu `202 Accepted`.
-   - Saat `ENVIRONMENT=development` dan `OTP_STUB_DELIVERY=true`, kode OTP 6 digit muncul di log console `serve` pada field `otp_code` (mode produksi tidak pernah mencetak OTP).
-2. Salin kode OTP ke variabel `otp_code`, lalu jalankan **`Verify Registration OTP`** (header `X-Device-Id` + `Idempotency-Key`).
-   - Respons `200 OK` mengembalikan `data.accessToken` (`fat_v1_...`), `data.refreshToken` (`frt_v1_...`), dan `data.sessionId`.
-3. Simpan `accessToken` → variabel `access_token` dan `refreshToken` → variabel `refresh_token`.
-4. Cek profil via **`Get Current Profile (/auth/me)`** atau rotasi token via **`Refresh Token (RTR + Grace Window)`**.
-5. **Simulasi Limit 4 Device (`409 MAX_DEVICES_REACHED`):**
-   - Login 4 kali dengan `X-Device-Id` berbeda (`dev-1` s.d. `dev-4`).
-   - Login ke-5 mengembalikan `409 Conflict` (`code: "MAX_DEVICES_REACHED"`) berisi `limited_action_token` (`fat_v1_lim_...`) berumur 3 menit.
-   - Gunakan `limited_action_token` pada **`List Active Sessions`** & **`Revoke Device Session`**. Token terbatas ini ditolak `403 FORBIDDEN` pada `/auth/me`.
+- **Envelope JSON Standar:**
+  - Sukses: `{ "code": "OK", "message": "...", "data": ..., "meta": { ... }, "requestId": "..." }`
+  - Error: `{ "code": "ERROR_CODE", "message": "...", "requestId": "..." }` (`VALIDATION_ERROR`, `UNAUTHORIZED`, `TOKEN_REUSE_DETECTED`, `FORBIDDEN`, `STEP_UP_MFA_REQUIRED`, `COOLING_OFF_ACTIVE`, `MAX_DEVICES_REACHED`, `SOD_VIOLATION`, `REQUEST_ALREADY_FINALIZED`, `ACCOUNT_LOCKED`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`).
+- **Header Penting dari Frontend:**
+  - `Authorization: Bearer <fat_v1_...>` pada seluruh endpoint terproteksi (`fat_v1_lim_...` hanya untuk `GET /sessions` dan `DELETE /sessions/{session_id}`).
+  - `X-Device-Id`: UUID perangkat persisten pada alur Auth/Sesi Customer (login, register, verify, refresh).
+  - `Idempotency-Key`: wajib UUID unik pada `POST /api/v1/access-requests/{id}/approve` & `/reject`, serta disarankan pada `POST /api/v1/auth/register/verify` (replay terenkripsi 30s) & `POST|PATCH /users/{id}/kyc`.
+- **Aturan Keamanan Penting (Berlaku Penuh di `production` & `development`):**
+  - Seluruh endpoint governance, direktori, audit, notifikasi, dan laporan berada pada path `/api/v1` standar dan terisolasi per `tenant_id` aktor.
+  - **Audit Log bersifat internal-only untuk penulisan:** Endpoint input bebas `POST /api/v1/audit-logs` sudah **dihapus** (`GET /api/v1/audit-logs` & `POST /api/v1/audit-logs/sign` memerlukan `audit:log:read`).
+  - **Pembaruan Status KYC:** Tidak dapat dilakukan via `PATCH /api/v1/users/{id}` (ditolak `403 FORBIDDEN`); wajib lewat `PATCH /api/v1/users/{id}/kyc` dengan `kyc:verification:decide_l1`.
 
-### B. CRUD Tenants (`4. Tenants (CRUD & Policy)`)
-*Memerlukan akun dengan permission `tenant:killswitch:execute` (Create/List/Delete) atau `tenant:policy:manage` (Get/Patch/Policy/IDP).*
-- **Create:** `POST /api/v1/tenants` → menghasilkan `id` tenant baru (`201 Created`).
-- **Read (List & Detail):** `GET /api/v1/tenants` & `GET /api/v1/tenants/{tid}`.
-- **Update:** `PATCH /api/v1/tenants/{tid}` (`name`, `dataRegion`), `PUT /api/v1/tenants/{tid}/security-policy`, `PUT /api/v1/tenants/{tid}/idp-configs`.
-- **Delete (Soft-Delete + Kill-Switch):** `DELETE /api/v1/tenants/{tid}` (wajib Step-Up MFA < 5 menit; default tenant `folksart_consumer` dilindungi dari penghapusan).
+---
 
-### C. CRUD Service Clients & Phantom Token Introspection (`5. Internal Phantom Token & Service Clients`)
-*Memerlukan akun dengan permission `iam:service_client:manage` / `iam:service_client:read`.*
-- **Create:** `POST /api/v1/internal/service-clients` → mengembalikan `clientId` & `clientSecret` (ditampilkan satu kali). Simpan ke `service_client_id` & `service_client_secret`.
-- **Read (List & Detail):** `GET /api/v1/internal/service-clients` & `GET /api/v1/internal/service-clients/{client_id}`.
-- **Update:** `PATCH /api/v1/internal/service-clients/{client_id}` (ubah `name`, `allowedScopes`, `mtlsCertThumbprint`).
-- **Introspect & JWKS (`ADR-005`):**
-  - Panggil `POST /api/v1/internal/introspect` dengan header `X-Client-Id` & `X-Client-Secret` dan body `{"token": "{{ _.access_token }}"}` → mengembalikan klaim RFC 7662 + `phantom_jwt` (EdDSA TTL 60 detik).
-  - Verifikasi public key melalui `GET /api/v1/internal/.well-known/jwks.json`.
-- **Rotate Secret / Revoke / Delete:**
-  - `POST /api/v1/internal/service-clients/{client_id}/rotate-secret`
-  - `POST /api/v1/internal/service-clients/{client_id}/revoke`
-  - `DELETE /api/v1/internal/service-clients/{client_id}`
+## 5. Peta Endpoint & Izin RBAC Utama
 
-### D. CRUD Roles, Directory Users & Policies (`6.`, `7.`, `8.`)
-- **Roles:** `GET /roles`, `GET /roles/{id}`, `POST /roles`, `PATCH /roles/{id}`, `DELETE /roles/{id}` (system role dilindungi `403`), `POST /roles/assign/{id}`, `GET /permissions`
-- **Users:** `GET /users`, `POST /users`, `PATCH /users/{id}`, `DELETE /users/{id}`
-- **Policies:** `GET /policies`, `POST /policies`, `PATCH /policies/{id}`, `DELETE /policies/{id}`, `POST /policies/evaluate`
+- **Customer CIAM Auth:** `/auth/register`, `/auth/register/verify`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/sessions`, `/sessions/{session_id}`, `/auth/password/forgot|reset|change`, `/auth/mfa/enroll|verify`, `/auth/contact/change/request|verify`
+- **Workforce OIDC SSO:** `GET /auth/sso/{provider}/authorize`, `POST /auth/sso/{provider}/callback`
+- **Tenants:** `POST|GET|DELETE /tenants` (`tenant:killswitch:execute` + Step-Up MFA <5m untuk `DELETE`), `GET|PATCH /tenants/{tid}`, `PUT /tenants/{tid}/security-policy`, `PUT /tenants/{tid}/idp-configs` (`tenant:policy:manage`)
+- **Internal Introspection & Service Clients:** `POST /internal/introspect`, `GET /internal/.well-known/jwks.json`, `CRUD /internal/service-clients`, `/rotate-secret`, `/revoke` (`iam:service_client:read|manage`)
+- **Directory Users:** `GET /users`, `GET /users/{id}` (`iam:member:read`), `POST /users`, `PATCH /users/{id}`, `DELETE /users/{id}` (`iam:member:manage`; plus `rbac:role:assign` jika `role` diisi saat enroll)
+- **Roles & Permissions:** `GET /roles`, `GET /roles/{id}`, `GET /permissions` (`rbac:role:read`), `POST|PATCH|DELETE /roles*` (`rbac:role:manage`), `POST /roles/assign/{id}` (`rbac:role:assign`)
+- **KYC Metadata/Review Dasar:** `GET|POST /users/{id}/kyc` (`ciam:kyc:submit` self atau `kyc:verification:read`), `PATCH /users/{id}/kyc` (`kyc:verification:decide_l1`)
+- **JIT Access Requests Dasar:** `GET|POST /access-requests`, `POST /access-requests/{id}/approve|reject` (`iga:request:approve_l1` / `iga:request:approve_l2` + Step-Up MFA <5m untuk role privileged)
+- **Policies:** `GET|POST /policies`, `PATCH|DELETE /policies/{id}`, `POST /policies/evaluate` (`authz:policy:read|manage`)
+- **Audit Logs:** `GET /audit-logs`, `POST /audit-logs/sign` (`audit:log:read`)
+- **Notifications & Rules:** `GET|POST /notification-rules` (`tenant:policy:manage`), `GET /notifications`, `PATCH /notifications/{id}/read` (self-only)
+- **Reports:** `GET /reports/access-summary`, `GET /reports/risk-score-trend` (`audit:report:export`)

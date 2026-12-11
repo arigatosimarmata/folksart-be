@@ -87,6 +87,7 @@ type SessionStore interface {
 	// Token & Session CRUD
 	SaveAccessSession(ctx context.Context, accessHash string, rec SessionCacheRecord, ttl time.Duration) error
 	GetAccessSession(ctx context.Context, accessHash string) (*SessionCacheRecord, error)
+	MarkSessionMFA(ctx context.Context, sessionID string, verifiedAt time.Time) error
 	DeleteAccessSession(ctx context.Context, accessHash string) error
 	SaveRefreshSession(ctx context.Context, refreshHash string, rec SessionCacheRecord, ttl time.Duration) error
 	RevokeFamily(ctx context.Context, familyID string) error
@@ -131,6 +132,7 @@ type AuthZCache interface {
 	Ping(ctx context.Context) error
 	GetBundle(ctx context.Context, key string) (*AuthZBundle, error)
 	SetBundle(ctx context.Context, key string, bundle AuthZBundle, baseTTL time.Duration) error
+	DeleteBundle(ctx context.Context, key string) error
 	PublishInvalidation(ctx context.Context, ev InvalidationEvent) error
 	SubscribeInvalidations(ctx context.Context, handler func(InvalidationEvent)) error
 }

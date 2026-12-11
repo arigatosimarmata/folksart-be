@@ -1,5 +1,37 @@
 basePath: /api/v1
 definitions:
+  domain.AccessSummary:
+    properties:
+      activeUsers:
+        type: integer
+      bannedUsers:
+        type: integer
+      mfaEnforcedRate:
+        type: number
+      pendingAccessReqs:
+        type: integer
+      pendingKycCount:
+        type: integer
+      roleDistribution:
+        additionalProperties:
+          type: integer
+        type: object
+      suspiciousUsers:
+        type: integer
+      totalUsers:
+        type: integer
+    type: object
+  domain.RiskTrendItem:
+    properties:
+      averageRisk:
+        type: number
+      criticalLogs:
+        type: integer
+      date:
+        type: string
+      highRiskUsers:
+        type: integer
+    type: object
   dto.AccessRequestResponse:
     properties:
       currentStep:
@@ -31,8 +63,6 @@ definitions:
         type: string
       operator:
         type: string
-    required:
-    - operator
     type: object
   dto.AssignRoleRequest:
     properties:
@@ -59,13 +89,21 @@ definitions:
         type: string
       ipAddress:
         type: string
+      outcome:
+        type: string
+      partitionSeq:
+        type: integer
       previousHash:
         type: string
       severity:
         type: string
       target:
         type: string
+      tenantId:
+        type: string
       timestamp:
+        type: string
+      traceId:
         type: string
     type: object
   dto.ChangePasswordRequest:
@@ -108,24 +146,6 @@ definitions:
     required:
     - reason
     - roleId
-    - userId
-    type: object
-  dto.CreateAuditLogRequest:
-    properties:
-      action:
-        type: string
-      actor:
-        type: string
-      actorId:
-        type: string
-      severity:
-        type: string
-      target:
-        type: string
-    required:
-    - action
-    - actor
-    - severity
     type: object
   dto.CreateNotificationRuleRequest:
     properties:
@@ -135,6 +155,8 @@ definitions:
         items:
           type: string
         type: array
+      fallbackChannel:
+        type: string
       name:
         type: string
       severity:
@@ -145,7 +167,6 @@ definitions:
     - channels
     - name
     - severity
-    - trigger
     type: object
   dto.CreatePolicyRequest:
     properties:
@@ -226,8 +247,6 @@ definitions:
     - department
     - email
     - name
-    - operator
-    - role
     type: object
   dto.EvaluatePolicyRequest:
     properties:
@@ -256,6 +275,8 @@ definitions:
     type: object
   dto.KYCDocumentDTO:
     properties:
+      bucketStage:
+        type: string
       createdAt:
         type: string
       docType:
@@ -270,6 +291,8 @@ definitions:
         type: string
       sha256Hash:
         type: string
+      uploadPending:
+        type: boolean
     type: object
   dto.KYCReviewRequest:
     properties:
@@ -280,7 +303,6 @@ definitions:
       status:
         type: string
     required:
-    - operator
     - status
     type: object
   dto.KYCStatusResponse:
@@ -331,6 +353,10 @@ definitions:
         type: boolean
       severity:
         type: string
+      status:
+        type: string
+      tenantId:
+        type: string
       title:
         type: string
       type:
@@ -346,11 +372,15 @@ definitions:
         type: array
       createdAt:
         type: string
+      fallbackChannel:
+        type: string
       id:
         type: string
       name:
         type: string
       severity:
+        type: string
+      tenantId:
         type: string
       trigger:
         type: string
@@ -433,7 +463,6 @@ definitions:
       reason:
         type: string
     required:
-    - operator
     - reason
     type: object
   dto.ResetPasswordRequest:
@@ -601,8 +630,6 @@ definitions:
         type: integer
       status:
         type: string
-    required:
-    - operator
     type: object
   dto.UpsertIDPRequest:
     properties:
@@ -617,6 +644,22 @@ definitions:
       providerAlias:
         type: string
     type: object
+  dto.CurrentUserResponse:
+    allOf:
+    - $ref: '#/definitions/dto.UserResponse'
+    - type: object
+      properties:
+        actorType:
+          type: string
+        coolingOffUntil:
+          type: string
+          format: date-time
+        mfaEnabled:
+          type: boolean
+        scopes:
+          type: array
+          items:
+            type: string
   dto.UserResponse:
     properties:
       createdAt:
@@ -685,7 +728,8 @@ info:
 paths:
   /access-requests:
     get:
-      description: List access requests optionally filtered by status
+      description: List access requests within the caller tenant optionally filtered
+        by status
       parameters:
       - description: Filter by request status
         in: query
@@ -713,8 +757,13 @@ paths:
     post:
       consumes:
       - application/json
-      description: Create a time-bound privilege elevation request
+      description: Create a time-bound privilege elevation request within the authenticated
+        caller tenant
       parameters:
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
       - description: Access request payload
         in: body
         name: request
@@ -742,11 +791,17 @@ paths:
     post:
       consumes:
       - application/json
-      description: Approve a pending access request and provision temporary role assignment
+      description: Approve a pending access request and provision temporary JIT role
+        assignment atomically
       parameters:
       - description: Access Request ID
         in: path
         name: id
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
         required: true
         type: string
       - description: Approval decision
@@ -783,6 +838,11 @@ paths:
         name: id
         required: true
         type: string
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        required: true
+        type: string
       - description: Rejection reason
         in: body
         name: request
@@ -808,14 +868,15 @@ paths:
       - Access Requests (IGA)
   /audit-logs:
     get:
-      description: Query immutable audit log records filtered by severity and limit
+      description: Query immutable tenant-scoped audit log records filtered by severity
+        and limit
       parameters:
-      - description: Filter by severity
+      - description: Filter by severity (INFO, WARN, CRITICAL)
         in: query
         name: severity
         type: string
       - default: 50
-        description: Max rows
+        description: Max rows (1..200)
         in: query
         name: limit
         type: integer
@@ -833,42 +894,23 @@ paths:
                     $ref: '#/definitions/dto.AuditLogResponse'
                   type: array
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
       security:
       - BearerAuth: []
       summary: List tamper-evident audit logs
       tags:
       - Audit & Notifications
-    post:
-      consumes:
-      - application/json
-      description: Append a hash-chained audit event into audit_logs
-      parameters:
-      - description: Audit log payload
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/dto.CreateAuditLogRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            allOf:
-            - $ref: '#/definitions/httputil.Response'
-            - properties:
-                data:
-                  $ref: '#/definitions/dto.AuditLogResponse'
-              type: object
-      security:
-      - BearerAuth: []
-      summary: Record immutable audit event
-      tags:
-      - Audit & Notifications
   /audit-logs/sign:
     post:
-      description: Verify audit log chain integrity and produce signature summary
+      description: Verify tenant-scoped audit log hash chain integrity and produce
+        signature summary
       produces:
       - application/json
       responses:
@@ -882,9 +924,17 @@ paths:
                   additionalProperties: true
                   type: object
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
       security:
       - BearerAuth: []
-      summary: Verify and sign audit hash chain
+      summary: Verify audit hash chain integrity
       tags:
       - Audit & Notifications
   /auth/contact/change/request:
@@ -1011,7 +1061,7 @@ paths:
             - $ref: '#/definitions/httputil.Response'
             - properties:
                 data:
-                  $ref: '#/definitions/dto.UserResponse'
+                  $ref: '#/definitions/dto.CurrentUserResponse'
               type: object
       security:
       - BearerAuth: []
@@ -1610,7 +1660,8 @@ paths:
       - Internal & Service Clients
   /notification-rules:
     get:
-      description: Return configured security notification alert rules
+      description: Return configured security notification alert rules for the actor's
+        tenant
       produces:
       - application/json
       responses:
@@ -1625,6 +1676,14 @@ paths:
                     $ref: '#/definitions/dto.NotificationRuleResponse'
                   type: array
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
       security:
       - BearerAuth: []
       summary: List notification rules
@@ -1633,7 +1692,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Create an alerting rule for security/governance events
+      description: Create an alerting rule for security/governance events within the
+        actor's tenant
       parameters:
       - description: Notification rule payload
         in: body
@@ -1644,8 +1704,8 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
+        "201":
+          description: Created
           schema:
             allOf:
             - $ref: '#/definitions/httputil.Response'
@@ -1653,6 +1713,18 @@ paths:
                 data:
                   $ref: '#/definitions/dto.NotificationRuleResponse'
               type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httputil.Response'
       security:
       - BearerAuth: []
       summary: Create notification rule
@@ -1660,7 +1732,8 @@ paths:
       - Audit & Notifications
   /notifications:
     get:
-      description: Return security notifications for the authenticated user
+      description: Return security notifications belonging strictly to the authenticated
+        user in their active tenant
       produces:
       - application/json
       responses:
@@ -1675,9 +1748,42 @@ paths:
                     $ref: '#/definitions/dto.NotificationResponse'
                   type: array
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
       security:
       - BearerAuth: []
-      summary: List user notifications
+      summary: List authenticated user's notifications
+      tags:
+      - Audit & Notifications
+  /notifications/{id}/read:
+    patch:
+      description: Mark a notification belonging to the authenticated user as READ
+      parameters:
+      - description: Notification ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Mark notification as read
       tags:
       - Audit & Notifications
   /permissions:
@@ -1837,7 +1943,8 @@ paths:
       - Policies
   /reports/access-summary:
     get:
-      description: Return aggregate user/role/access statistics
+      description: Return aggregate user, role, KYC, and JIT access statistics for
+        the actor's tenant
       produces:
       - application/json
       responses:
@@ -1848,17 +1955,24 @@ paths:
             - $ref: '#/definitions/httputil.Response'
             - properties:
                 data:
-                  additionalProperties: true
-                  type: object
+                  $ref: '#/definitions/domain.AccessSummary'
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
       security:
       - BearerAuth: []
-      summary: Get access governance summary report
+      summary: Get tenant access governance summary report
       tags:
       - Reports
   /reports/risk-score-trend:
     get:
-      description: Return aggregate adaptive risk trend metrics
+      description: Return aggregate adaptive risk trend metrics for the actor's tenant
       produces:
       - application/json
       responses:
@@ -1869,12 +1983,21 @@ paths:
             - $ref: '#/definitions/httputil.Response'
             - properties:
                 data:
-                  additionalProperties: true
-                  type: object
+                  items:
+                    $ref: '#/definitions/domain.RiskTrendItem'
+                  type: array
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
       security:
       - BearerAuth: []
-      summary: Get risk score trend report
+      summary: Get tenant risk score trend report
       tags:
       - Reports
   /roles:
@@ -2328,27 +2451,32 @@ paths:
     get:
       consumes:
       - application/json
-      description: Get a paginated list of users with search and filter options
+      description: Get a paginated list of users scoped to the authenticated actor's
+        tenant
       parameters:
-      - description: Search by name or email
+      - description: Search by name, username, or user ID
         in: query
         name: search
         type: string
-      - description: Filter by role
+      - description: Filter by role name or ID
         in: query
         name: role
         type: string
-      - description: Filter by status
+      - description: Filter by status (Active, Suspended, Banned, Deactivated)
         in: query
         name: status
+        type: string
+      - description: Filter by department
+        in: query
+        name: department
         type: string
       - default: 1
         description: Page number
         in: query
         name: page
         type: integer
-      - default: 10
-        description: Page size
+      - default: 20
+        description: Page size (1..100)
         in: query
         name: limit
         type: integer
@@ -2366,13 +2494,24 @@ paths:
                     $ref: '#/definitions/dto.UserResponse'
                   type: array
               type: object
-      summary: List all users with filtering
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: List tenant directory users with filtering
       tags:
       - Identity
     post:
       consumes:
       - application/json
-      description: Create a new user identity in the system
+      description: Create a new tenant-scoped workforce identity and optionally assign
+        a role
       parameters:
       - description: User Enrollment Data
         in: body
@@ -2396,25 +2535,27 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httputil.Response'
       security:
-      - ApiKeyAuth: []
-      summary: Enroll a new principal
+      - BearerAuth: []
+      summary: Enroll a new workforce principal
       tags:
       - Identity
   /users/{id}:
     delete:
-      consumes:
-      - application/json
-      description: Remove a user from the active directory
+      description: Soft-offboard a member from the active tenant directory and revoke
+        tenant sessions
       parameters:
       - description: User ID
         in: path
         name: id
-        required: true
-        type: string
-      - description: Operator ID
-        in: query
-        name: operator
         required: true
         type: string
       produces:
@@ -2424,15 +2565,65 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httputil.Response'
       security:
-      - ApiKeyAuth: []
+      - BearerAuth: []
       summary: Decommission principal
+      tags:
+      - Identity
+    get:
+      description: Return a single user within the authenticated actor's tenant
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.UserResponse'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Get directory user by ID
       tags:
       - Identity
     patch:
       consumes:
       - application/json
-      description: Patch specific fields of a user identity
+      description: Patch status, riskScore, or mfaEnabled of a tenant member (KYC
+        updates require /users/{id}/kyc)
       parameters:
       - description: User ID
         in: path
@@ -2457,15 +2648,27 @@ paths:
                 data:
                   $ref: '#/definitions/dto.UserResponse'
               type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httputil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httputil.Response'
       security:
-      - ApiKeyAuth: []
+      - BearerAuth: []
       summary: Update principal attributes
       tags:
       - Identity
   /users/{id}/kyc:
     get:
       description: Retrieve KYC verification state and submitted document metadata
-        for a user
+        for a user within caller tenant
       parameters:
       - description: User ID
         in: path
@@ -2492,12 +2695,17 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Approve or reject a pending KYC submission
+      description: Approve or reject a pending KYC submission (reviewer attribution
+        derived from authenticated actor)
       parameters:
       - description: User ID
         in: path
         name: id
         required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
         type: string
       - description: KYC review decision
         in: body
@@ -2525,12 +2733,17 @@ paths:
     post:
       consumes:
       - application/json
-      description: Submit KYC document metadata entries for a user
+      description: Submit KYC document metadata entries for the authenticated user
+        in their active tenant
       parameters:
       - description: User ID
         in: path
         name: id
         required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
         type: string
       - description: KYC document metadata list
         in: body

@@ -22,7 +22,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "List access requests optionally filtered by status",
+                "description": "List access requests within the caller tenant optionally filtered by status",
                 "produces": [
                     "application/json"
                 ],
@@ -68,7 +68,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Create a time-bound privilege elevation request",
+                "description": "Create a time-bound privilege elevation request within the authenticated caller tenant",
                 "consumes": [
                     "application/json"
                 ],
@@ -80,6 +80,12 @@ const docTemplate = `{
                 ],
                 "summary": "Submit JIT access request",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
                     {
                         "description": "Access request payload",
                         "name": "request",
@@ -119,7 +125,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Approve a pending access request and provision temporary role assignment",
+                "description": "Approve a pending access request and provision temporary JIT role assignment atomically",
                 "consumes": [
                     "application/json"
                 ],
@@ -136,6 +142,13 @@ const docTemplate = `{
                         "description": "Access Request ID",
                         "name": "id",
                         "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
                         "required": true
                     },
                     {
@@ -197,6 +210,13 @@ const docTemplate = `{
                         "required": true
                     },
                     {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
                         "description": "Rejection reason",
                         "name": "request",
                         "in": "body",
@@ -235,7 +255,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Query immutable audit log records filtered by severity and limit",
+                "description": "Query immutable tenant-scoped audit log records filtered by severity and limit",
                 "produces": [
                     "application/json"
                 ],
@@ -246,14 +266,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Filter by severity",
+                        "description": "Filter by severity (INFO, WARN, CRITICAL)",
                         "name": "severity",
                         "in": "query"
                     },
                     {
                         "type": "integer",
                         "default": 50,
-                        "description": "Max rows",
+                        "description": "Max rows (1..200)",
                         "name": "limit",
                         "in": "query"
                     }
@@ -279,54 +299,17 @@ const docTemplate = `{
                                 }
                             ]
                         }
-                    }
-                }
-            },
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Append a hash-chained audit event into audit_logs",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Audit \u0026 Notifications"
-                ],
-                "summary": "Record immutable audit event",
-                "parameters": [
-                    {
-                        "description": "Audit log payload",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateAuditLogRequest"
+                            "$ref": "#/definitions/httputil.Response"
                         }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/httputil.Response"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/dto.AuditLogResponse"
-                                        }
-                                    }
-                                }
-                            ]
+                            "$ref": "#/definitions/httputil.Response"
                         }
                     }
                 }
@@ -339,14 +322,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Verify audit log chain integrity and produce signature summary",
+                "description": "Verify tenant-scoped audit log hash chain integrity and produce signature summary",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Audit \u0026 Notifications"
                 ],
-                "summary": "Verify and sign audit hash chain",
+                "summary": "Verify audit hash chain integrity",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -365,6 +348,18 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
                         }
                     }
                 }
@@ -571,7 +566,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/dto.UserResponse"
+                                            "$ref": "#/definitions/dto.CurrentUserResponse"
                                         }
                                     }
                                 }
@@ -1533,7 +1528,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Return configured security notification alert rules",
+                "description": "Return configured security notification alert rules for the actor's tenant",
                 "produces": [
                     "application/json"
                 ],
@@ -1562,6 +1557,18 @@ const docTemplate = `{
                                 }
                             ]
                         }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
                     }
                 }
             },
@@ -1571,7 +1578,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Create an alerting rule for security/governance events",
+                "description": "Create an alerting rule for security/governance events within the actor's tenant",
                 "consumes": [
                     "application/json"
                 ],
@@ -1594,8 +1601,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "201": {
+                        "description": "Created",
                         "schema": {
                             "allOf": [
                                 {
@@ -1611,6 +1618,24 @@ const docTemplate = `{
                                 }
                             ]
                         }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
                     }
                 }
             }
@@ -1622,14 +1647,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Return security notifications for the authenticated user",
+                "description": "Return security notifications belonging strictly to the authenticated user in their active tenant",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Audit \u0026 Notifications"
                 ],
-                "summary": "List user notifications",
+                "summary": "List authenticated user's notifications",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1650,6 +1675,58 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/notifications/{id}/read": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Mark a notification belonging to the authenticated user as READ",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Audit \u0026 Notifications"
+                ],
+                "summary": "Mark notification as read",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Notification ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
                         }
                     }
                 }
@@ -1932,14 +2009,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Return aggregate user/role/access statistics",
+                "description": "Return aggregate user, role, KYC, and JIT access statistics for the actor's tenant",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Reports"
                 ],
-                "summary": "Get access governance summary report",
+                "summary": "Get tenant access governance summary report",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1952,12 +2029,23 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "object",
-                                            "additionalProperties": true
+                                            "$ref": "#/definitions/domain.AccessSummary"
                                         }
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
                         }
                     }
                 }
@@ -1970,14 +2058,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Return aggregate adaptive risk trend metrics",
+                "description": "Return aggregate adaptive risk trend metrics for the actor's tenant",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Reports"
                 ],
-                "summary": "Get risk score trend report",
+                "summary": "Get tenant risk score trend report",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1990,12 +2078,26 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "object",
-                                            "additionalProperties": true
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.RiskTrendItem"
+                                            }
                                         }
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
                         }
                     }
                 }
@@ -2749,7 +2851,12 @@ const docTemplate = `{
         },
         "/users": {
             "get": {
-                "description": "Get a paginated list of users with search and filter options",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get a paginated list of users scoped to the authenticated actor's tenant",
                 "consumes": [
                     "application/json"
                 ],
@@ -2759,24 +2866,30 @@ const docTemplate = `{
                 "tags": [
                     "Identity"
                 ],
-                "summary": "List all users with filtering",
+                "summary": "List tenant directory users with filtering",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Search by name or email",
+                        "description": "Search by name, username, or user ID",
                         "name": "search",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Filter by role",
+                        "description": "Filter by role name or ID",
                         "name": "role",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Filter by status",
+                        "description": "Filter by status (Active, Suspended, Banned, Deactivated)",
                         "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by department",
+                        "name": "department",
                         "in": "query"
                     },
                     {
@@ -2788,8 +2901,8 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "default": 10,
-                        "description": "Page size",
+                        "default": 20,
+                        "description": "Page size (1..100)",
                         "name": "limit",
                         "in": "query"
                     }
@@ -2815,16 +2928,28 @@ const docTemplate = `{
                                 }
                             ]
                         }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
                     }
                 }
             },
             "post": {
                 "security": [
                     {
-                        "ApiKeyAuth": []
+                        "BearerAuth": []
                     }
                 ],
-                "description": "Create a new user identity in the system",
+                "description": "Create a new tenant-scoped workforce identity and optionally assign a role",
                 "consumes": [
                     "application/json"
                 ],
@@ -2834,7 +2959,7 @@ const docTemplate = `{
                 "tags": [
                     "Identity"
                 ],
-                "summary": "Enroll a new principal",
+                "summary": "Enroll a new workforce principal",
                 "parameters": [
                     {
                         "description": "User Enrollment Data",
@@ -2870,21 +2995,92 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/httputil.Response"
                         }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
                     }
                 }
             }
         },
         "/users/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Return a single user within the authenticated actor's tenant",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "Get directory user by ID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httputil.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.UserResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            },
             "delete": {
                 "security": [
                     {
-                        "ApiKeyAuth": []
+                        "BearerAuth": []
                     }
                 ],
-                "description": "Remove a user from the active directory",
-                "consumes": [
-                    "application/json"
-                ],
+                "description": "Soft-offboard a member from the active tenant directory and revoke tenant sessions",
                 "produces": [
                     "application/json"
                 ],
@@ -2899,18 +3095,29 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Operator ID",
-                        "name": "operator",
-                        "in": "query",
-                        "required": true
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httputil.Response"
                         }
@@ -2920,10 +3127,10 @@ const docTemplate = `{
             "patch": {
                 "security": [
                     {
-                        "ApiKeyAuth": []
+                        "BearerAuth": []
                     }
                 ],
-                "description": "Patch specific fields of a user identity",
+                "description": "Patch status, riskScore, or mfaEnabled of a tenant member (KYC updates require /users/{id}/kyc)",
                 "consumes": [
                     "application/json"
                 ],
@@ -2970,6 +3177,24 @@ const docTemplate = `{
                                 }
                             ]
                         }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
                     }
                 }
             }
@@ -2981,7 +3206,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve KYC verification state and submitted document metadata for a user",
+                "description": "Retrieve KYC verification state and submitted document metadata for a user within caller tenant",
                 "produces": [
                     "application/json"
                 ],
@@ -3025,7 +3250,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Submit KYC document metadata entries for a user",
+                "description": "Submit KYC document metadata entries for the authenticated user in their active tenant",
                 "consumes": [
                     "application/json"
                 ],
@@ -3043,6 +3268,12 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     },
                     {
                         "description": "KYC document metadata list",
@@ -3084,7 +3315,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Approve or reject a pending KYC submission",
+                "description": "Approve or reject a pending KYC submission (reviewer attribution derived from authenticated actor)",
                 "consumes": [
                     "application/json"
                 ],
@@ -3102,6 +3333,12 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     },
                     {
                         "description": "KYC review decision",
@@ -3137,6 +3374,55 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "domain.AccessSummary": {
+            "type": "object",
+            "properties": {
+                "activeUsers": {
+                    "type": "integer"
+                },
+                "bannedUsers": {
+                    "type": "integer"
+                },
+                "mfaEnforcedRate": {
+                    "type": "number"
+                },
+                "pendingAccessReqs": {
+                    "type": "integer"
+                },
+                "pendingKycCount": {
+                    "type": "integer"
+                },
+                "roleDistribution": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "suspiciousUsers": {
+                    "type": "integer"
+                },
+                "totalUsers": {
+                    "type": "integer"
+                }
+            }
+        },
+        "domain.RiskTrendItem": {
+            "type": "object",
+            "properties": {
+                "averageRisk": {
+                    "type": "number"
+                },
+                "criticalLogs": {
+                    "type": "integer"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "highRiskUsers": {
+                    "type": "integer"
+                }
+            }
+        },
         "dto.AccessRequestResponse": {
             "type": "object",
             "properties": {
@@ -3177,9 +3463,6 @@ const docTemplate = `{
         },
         "dto.ApproveAccessRequest": {
             "type": "object",
-            "required": [
-                "operator"
-            ],
             "properties": {
                 "note": {
                     "type": "string"
@@ -3227,6 +3510,12 @@ const docTemplate = `{
                 "ipAddress": {
                     "type": "string"
                 },
+                "outcome": {
+                    "type": "string"
+                },
+                "partitionSeq": {
+                    "type": "integer"
+                },
                 "previousHash": {
                     "type": "string"
                 },
@@ -3236,7 +3525,13 @@ const docTemplate = `{
                 "target": {
                     "type": "string"
                 },
+                "tenantId": {
+                    "type": "string"
+                },
                 "timestamp": {
+                    "type": "string"
+                },
+                "traceId": {
                     "type": "string"
                 }
             }
@@ -3287,8 +3582,7 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "reason",
-                "roleId",
-                "userId"
+                "roleId"
             ],
             "properties": {
                 "durationHours": {
@@ -3305,38 +3599,12 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CreateAuditLogRequest": {
-            "type": "object",
-            "required": [
-                "action",
-                "actor",
-                "severity"
-            ],
-            "properties": {
-                "action": {
-                    "type": "string"
-                },
-                "actor": {
-                    "type": "string"
-                },
-                "actorId": {
-                    "type": "string"
-                },
-                "severity": {
-                    "type": "string"
-                },
-                "target": {
-                    "type": "string"
-                }
-            }
-        },
         "dto.CreateNotificationRuleRequest": {
             "type": "object",
             "required": [
                 "channels",
                 "name",
-                "severity",
-                "trigger"
+                "severity"
             ],
             "properties": {
                 "active": {
@@ -3347,6 +3615,9 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "fallbackChannel": {
+                    "type": "string"
                 },
                 "name": {
                     "type": "string"
@@ -3459,9 +3730,7 @@ const docTemplate = `{
             "required": [
                 "department",
                 "email",
-                "name",
-                "operator",
-                "role"
+                "name"
             ],
             "properties": {
                 "department": {
@@ -3522,6 +3791,9 @@ const docTemplate = `{
         "dto.KYCDocumentDTO": {
             "type": "object",
             "properties": {
+                "bucketStage": {
+                    "type": "string"
+                },
                 "createdAt": {
                     "type": "string"
                 },
@@ -3542,13 +3814,15 @@ const docTemplate = `{
                 },
                 "sha256Hash": {
                     "type": "string"
+                },
+                "uploadPending": {
+                    "type": "boolean"
                 }
             }
         },
         "dto.KYCReviewRequest": {
             "type": "object",
             "required": [
-                "operator",
                 "status"
             ],
             "properties": {
@@ -3636,6 +3910,12 @@ const docTemplate = `{
                 "severity": {
                     "type": "string"
                 },
+                "status": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
                 "title": {
                     "type": "string"
                 },
@@ -3659,6 +3939,9 @@ const docTemplate = `{
                 "createdAt": {
                     "type": "string"
                 },
+                "fallbackChannel": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -3666,6 +3949,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "severity": {
+                    "type": "string"
+                },
+                "tenantId": {
                     "type": "string"
                 },
                 "trigger": {
@@ -3785,7 +4071,6 @@ const docTemplate = `{
         "dto.RejectAccessRequest": {
             "type": "object",
             "required": [
-                "operator",
                 "reason"
             ],
             "properties": {
@@ -4033,9 +4318,6 @@ const docTemplate = `{
         },
         "dto.UpdateUserRequest": {
             "type": "object",
-            "required": [
-                "operator"
-            ],
             "properties": {
                 "kycStatus": {
                     "type": "string"
@@ -4073,6 +4355,34 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "dto.CurrentUserResponse": {
+            "allOf": [
+                {
+                    "$ref": "#/definitions/dto.UserResponse"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "actorType": {
+                            "type": "string"
+                        },
+                        "coolingOffUntil": {
+                            "type": "string",
+                            "format": "date-time"
+                        },
+                        "mfaEnabled": {
+                            "type": "boolean"
+                        },
+                        "scopes": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            ]
         },
         "dto.UserResponse": {
             "type": "object",

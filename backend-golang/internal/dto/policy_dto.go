@@ -8,6 +8,7 @@ type PolicyResponse struct {
 	ResourcePattern string `json:"resourcePattern"`
 	ActionPattern   string `json:"actionPattern"`
 	CELExpression   string `json:"celExpression,omitempty"`
+	EnforcementMode string `json:"enforcementMode"`
 	Priority        int    `json:"priority"`
 	IsActive        bool   `json:"isActive"`
 	CreatedAt       string `json:"createdAt"`
@@ -20,6 +21,7 @@ type CreatePolicyRequest struct {
 	ResourcePattern string `json:"resourcePattern" validate:"required"`
 	ActionPattern   string `json:"actionPattern" validate:"required"`
 	CELExpression   string `json:"celExpression"`
+	EnforcementMode string `json:"enforcementMode"`
 	Priority        int    `json:"priority"`
 	IsActive        bool   `json:"isActive"`
 }

@@ -2,11 +2,12 @@ package handlers
 
 import (
 	"strconv"
+	"time"
 
-	"github.com/gofiber/fiber/v2"
 	"folksart-be/backend-golang/httputil"
 	"folksart-be/backend-golang/internal/domain"
 	"folksart-be/backend-golang/internal/dto"
+	"github.com/gofiber/fiber/v2"
 )
 
 type AuditHandler struct {
@@ -19,38 +20,46 @@ func NewAuditHandler(au domain.AuditUsecase) *AuditHandler {
 
 // ListAuditLogs godoc
 // @Summary List tamper-evident audit logs
-// @Description Query immutable audit log records filtered by severity and limit
+// @Description Query immutable tenant-scoped audit log records filtered by severity and limit
 // @Tags Audit & Notifications
 // @Produce json
-// @Param severity query string false "Filter by severity"
-// @Param limit query int false "Max rows" default(50)
+// @Param severity query string false "Filter by severity (INFO, WARN, CRITICAL)"
+// @Param limit query int false "Max rows (1..200)" default(50)
 // @Success 200 {object} httputil.Response{data=[]dto.AuditLogResponse}
+// @Failure 401 {object} httputil.Response
+// @Failure 403 {object} httputil.Response
 // @Security BearerAuth
 // @Router /audit-logs [get]
 func (h *AuditHandler) ListAuditLogs(c *fiber.Ctx) error {
 	severity := c.Query("severity")
 	limitStr := c.Query("limit", "50")
 
-	limit, _ := strconv.Atoi(limitStr)
-	if limit <= 0 {
+	limit, err := strconv.Atoi(limitStr)
+	if err != nil || limit <= 0 {
 		limit = 50
+	} else if limit > 200 {
+		limit = 200
 	}
 
-	logs, err := h.auditUsecase.GetAuditTrail(c.Context(), severity, limit)
+	logs, err := h.auditUsecase.GetAuditTrail(c.UserContext(), severity, limit)
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}
 
-	logDtos := make([]dto.AuditLogResponse, 0)
+	logDtos := make([]dto.AuditLogResponse, 0, len(logs))
 	for _, l := range logs {
 		logDtos = append(logDtos, dto.AuditLogResponse{
 			ID:           l.ID,
-			Timestamp:    l.Timestamp.Format("2006-01-02 15:04:05"),
+			TenantID:     l.TenantID,
+			PartitionSeq: l.PartitionSeq,
+			Timestamp:    l.Timestamp.UTC().Format(time.RFC3339),
 			ActorID:      l.ActorID,
 			Actor:        l.ActorUsername,
 			Action:       l.Action,
 			Target:       l.TargetResource,
 			Severity:     l.Severity,
+			Outcome:      l.Outcome,
+			TraceID:      l.TraceID,
 			IPAddress:    l.IPAddress,
 			PreviousHash: l.PreviousHash,
 			CurrentHash:  l.CurrentHash,
@@ -63,58 +72,18 @@ func (h *AuditHandler) ListAuditLogs(c *fiber.Ctx) error {
 	})
 }
 
-// CreateLog godoc
-// @Summary Record immutable audit event
-// @Description Append a hash-chained audit event into audit_logs
-// @Tags Audit & Notifications
-// @Accept json
-// @Produce json
-// @Param request body dto.CreateAuditLogRequest true "Audit log payload"
-// @Success 200 {object} httputil.Response{data=dto.AuditLogResponse}
-// @Security BearerAuth
-// @Router /audit-logs [post]
-func (h *AuditHandler) CreateLog(c *fiber.Ctx) error {
-	var req dto.CreateAuditLogRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.WriteErrorResponse(c, err)
-	}
-
-	actorID := req.ActorID
-	if actorID == "" {
-		actorID = req.Actor
-	}
-
-	newLog, err := h.auditUsecase.RecordAction(c.Context(), actorID, req.Actor, req.Action, req.Target, req.Severity, c.IP())
-	if err != nil {
-		return httputil.WriteErrorResponse(c, err)
-	}
-
-	res := dto.AuditLogResponse{
-		ID:           newLog.ID,
-		Timestamp:    newLog.Timestamp.Format("2006-01-02 15:04:05"),
-		ActorID:      newLog.ActorID,
-		Actor:        newLog.ActorUsername,
-		Action:       newLog.Action,
-		Target:       newLog.TargetResource,
-		Severity:     newLog.Severity,
-		IPAddress:    newLog.IPAddress,
-		PreviousHash: newLog.PreviousHash,
-		CurrentHash:  newLog.CurrentHash,
-	}
-
-	return httputil.WriteSuccessResponse(c, "Audit log created successfully", res, nil)
-}
-
 // SignLogs godoc
-// @Summary Verify and sign audit hash chain
-// @Description Verify audit log chain integrity and produce signature summary
+// @Summary Verify audit hash chain integrity
+// @Description Verify tenant-scoped audit log hash chain integrity and produce signature summary
 // @Tags Audit & Notifications
 // @Produce json
 // @Success 200 {object} httputil.Response{data=map[string]interface{}}
+// @Failure 401 {object} httputil.Response
+// @Failure 403 {object} httputil.Response
 // @Security BearerAuth
 // @Router /audit-logs/sign [post]
 func (h *AuditHandler) SignLogs(c *fiber.Ctx) error {
-	res, err := h.auditUsecase.SignAndVerifyLogs(c.Context())
+	res, err := h.auditUsecase.SignAndVerifyLogs(c.UserContext())
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}

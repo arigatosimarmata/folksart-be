@@ -152,10 +152,10 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     KEY idx_sessions_user_device (user_id, device_id, is_revoked),
     KEY idx_sessions_family (family_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-PARTITION BY RANGE (YEAR(created_at) * 100 + MONTH(created_at)) (
-    PARTITION p2026_12 VALUES LESS THAN (202701),
-    PARTITION p2027_01 VALUES LESS THAN (202702),
-    PARTITION p_future VALUES LESS THAN MAXVALUE
+PARTITION BY RANGE COLUMNS(created_at) (
+    PARTITION p2026_12 VALUES LESS THAN ('2027-01-01 00:00:00'),
+    PARTITION p2027_01 VALUES LESS THAN ('2027-02-01 00:00:00'),
+    PARTITION p_future VALUES LESS THAN (MAXVALUE)
 );
 
 CREATE TABLE IF NOT EXISTS session_token_index (
@@ -433,10 +433,10 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     KEY idx_audit_tenant_time (tenant_id, created_at),
     KEY idx_audit_actor_time (actor_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-PARTITION BY RANGE (YEAR(created_at) * 100 + MONTH(created_at)) (
-    PARTITION p2026_12 VALUES LESS THAN (202701),
-    PARTITION p2027_01 VALUES LESS THAN (202702),
-    PARTITION p_future VALUES LESS THAN MAXVALUE
+PARTITION BY RANGE COLUMNS(created_at) (
+    PARTITION p2026_12 VALUES LESS THAN ('2027-01-01 00:00:00'),
+    PARTITION p2027_01 VALUES LESS THAN ('2027-02-01 00:00:00'),
+    PARTITION p_future VALUES LESS THAN (MAXVALUE)
 );
 
 CREATE TABLE IF NOT EXISTS audit_batches (
@@ -468,7 +468,8 @@ CREATE TABLE IF NOT EXISTS outbox_events (
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     UNIQUE KEY uk_outbox_idemp (idempotency_key),
     UNIQUE KEY uk_outbox_agg_seq (aggregate_id, aggregate_seq),
-    KEY idx_outbox_hol (status, next_retry_at, locked_until, aggregate_id, aggregate_seq)
+    KEY idx_outbox_hol (status, next_retry_at, locked_until, aggregate_id, aggregate_seq),
+    KEY idx_outbox_type_pending (event_type, status, next_retry_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS idempotency_keys (
@@ -482,4 +483,38 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (scope, idem_key),
     KEY idx_idem_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS notification_rules (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    tenant_id CHAR(36) NOT NULL,
+    event_type VARCHAR(96) NOT NULL,
+    severity ENUM('Low', 'Medium', 'High', 'Critical') NOT NULL DEFAULT 'Medium',
+    primary_channel ENUM('EMAIL', 'SMS', 'WEBHOOK', 'IN_APP') NOT NULL DEFAULT 'EMAIL',
+    fallback_channel VARCHAR(32) NULL,
+    recipient_template VARCHAR(255) NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_notif_rule_tenant_event (tenant_id, event_type),
+    KEY idx_notif_rule_tenant_active (tenant_id, is_active),
+    CONSTRAINT fk_notif_rule_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    tenant_id CHAR(36) NOT NULL,
+    rule_id CHAR(36) NULL,
+    user_id CHAR(36) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL,
+    channel VARCHAR(32) NOT NULL DEFAULT 'IN_APP',
+    severity ENUM('Low', 'Medium', 'High', 'Critical') NOT NULL DEFAULT 'Medium',
+    status ENUM('QUEUED', 'SENT', 'FAILED', 'READ') NOT NULL DEFAULT 'SENT',
+    read_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    KEY idx_notif_tenant_user_created (tenant_id, user_id, created_at),
+    CONSTRAINT fk_notif_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+    CONSTRAINT fk_notif_rule FOREIGN KEY (rule_id) REFERENCES notification_rules(id) ON DELETE SET NULL,
+    CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES iam_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

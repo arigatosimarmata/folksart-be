@@ -153,11 +153,20 @@ func (r *mysqlSessionRepository) ListByUserID(ctx context.Context, userID string
 	sessions := make([]domain.Session, 0)
 	for rows.Next() {
 		s, err := scanSessionRow(rows)
-		if err == nil {
-			sessions = append(sessions, s)
+		if err != nil {
+			return nil, err
 		}
+		sessions = append(sessions, s)
 	}
-	return sessions, nil
+	return sessions, rows.Err()
+}
+
+func (r *mysqlSessionRepository) HasRecentDevice(ctx context.Context, userID, deviceID string, since time.Time) (bool, error) {
+	var known bool
+	err := getTxOrDB(ctx, r.db).QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM user_sessions WHERE created_at >= ? AND user_id = ? AND device_id = ?
+	)`, since.UTC(), userID, deviceID).Scan(&known)
+	return known, err
 }
 
 func (r *mysqlSessionRepository) Revoke(ctx context.Context, id string) error {
@@ -185,6 +194,24 @@ func (r *mysqlSessionRepository) RevokeAllByUserID(ctx context.Context, userID s
 	_, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `
 		UPDATE user_sessions SET is_revoked = 1 WHERE user_id = ? AND created_at >= ?
 	`, userID, since)
+	return err
+}
+
+func (r *mysqlSessionRepository) RevokeByUserInTenant(ctx context.Context, tenantID, userID string) error {
+	since := time.Now().UTC().Add(-31 * 24 * time.Hour)
+	exec := getTxOrDB(ctx, r.db)
+	if _, err := exec.ExecContext(ctx, `
+		DELETE sti FROM session_token_index sti
+		INNER JOIN user_sessions us
+		  ON us.id = sti.session_id AND us.created_at = sti.session_created_at
+		WHERE us.tenant_id = ? AND us.user_id = ? AND us.created_at >= ?
+	`, tenantID, userID, since); err != nil {
+		return err
+	}
+	_, err := exec.ExecContext(ctx, `
+		UPDATE user_sessions SET is_revoked = 1
+		WHERE tenant_id = ? AND user_id = ? AND created_at >= ?
+	`, tenantID, userID, since)
 	return err
 }
 

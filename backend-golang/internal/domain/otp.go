@@ -7,3 +7,7 @@ import "context"
 type OTPSender interface {
 	SendOTP(ctx context.Context, channel, destination, code, purpose string) error
 }
+
+type ContactAlertSender interface {
+	SendContactAlert(ctx context.Context, channel, destination, idempotencyKey string) error
+}

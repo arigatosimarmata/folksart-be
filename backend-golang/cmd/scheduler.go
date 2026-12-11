@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -8,7 +9,9 @@ import (
 	"syscall"
 	"time"
 
+	"folksart-be/backend-golang/config"
 	"folksart-be/backend-golang/internal/logger"
+	"folksart-be/backend-golang/internal/repositories"
 	"github.com/robfig/cron/v3"
 	"github.com/spf13/cobra"
 )
@@ -27,21 +30,37 @@ func init() {
 
 func runScheduler() error {
 	log.Println("[SCHEDULER] Initializing background task jobs...")
+	cfg := config.AppConfig
+	db, err := config.OpenDB(context.Background(), cfg.MySQLPrimary, false)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	arRepo := repositories.NewAccessRequestRepository(db)
 
 	c := cron.New()
 
-	// Example job: Run every minute
-	_, err := c.AddFunc("* * * * *", func() {
-		log.Println("[JOB] Heartbeat: Scheduler is active and processing tasks...")
+	// Expire overdue JIT access assignments every minute
+	_, err = c.AddFunc("* * * * *", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if p3, ok := arRepo.(interface {
+			ExpireOverdueJITAssignments(ctx context.Context, now time.Time) (int64, error)
+		}); ok {
+			if expired, expErr := p3.ExpireOverdueJITAssignments(ctx, time.Now().UTC()); expErr != nil {
+				log.Printf("[JOB] JIT expiry sweep failed: %v", expErr)
+			} else if expired > 0 {
+				log.Printf("[JOB] Expired %d overdue JIT assignments", expired)
+			}
+		}
 	})
 	if err != nil {
-		return fmt.Errorf("schedule heartbeat job: %w", err)
+		return fmt.Errorf("schedule JIT expiry job: %w", err)
 	}
 
-	// Example: Run at midnight for maintenance
+	// Daily maintenance job
 	_, err = c.AddFunc("0 0 * * *", func() {
 		log.Println("[JOB] Daily Maintenance: Cleaning up expired sessions and audit logs...")
-		// Add cleanup logic here
 	})
 	if err != nil {
 		return fmt.Errorf("schedule maintenance job: %w", err)
@@ -50,7 +69,6 @@ func runScheduler() error {
 	c.Start()
 	log.Println("[SCHEDULER] Cron engine started successfully.")
 
-	// Wait for termination signal
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sig)

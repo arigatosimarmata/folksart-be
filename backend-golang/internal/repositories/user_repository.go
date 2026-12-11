@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -32,6 +33,59 @@ func NewUserRepositoryWithBlindIndex(db *sql.DB, blindIndexKey []byte) domain.Us
 func (r *mysqlUserRepository) GetByID(ctx context.Context, id string) (*domain.IAMUser, error) {
 	query := fmt.Sprintf("SELECT %s FROM iam_users WHERE id = ?", userColumns)
 	return r.scanSingleUser(getTxOrDB(ctx, r.db).QueryRowContext(ctx, query, id))
+}
+
+func (r *mysqlUserRepository) GetByIDInTenant(ctx context.Context, tenantID, userID string) (*domain.IAMUser, error) {
+	query := `
+		SELECT u.id, tm.tenant_id, u.name, u.username, u.email_blind_idx, u.phone_blind_idx,
+		       u.email_enc, u.phone_enc, u.password_hash, u.user_type, u.status, u.kyc_status, tm.department,
+		       u.wallet_ref, u.user_dek_kms_ref, u.user_dek_erased_at, u.mfa_enabled, u.risk_score,
+		       u.is_verified, u.failed_attempts, u.locked_until, u.cooling_off_until, u.created_at, u.updated_at,
+		       COALESCE((
+		           SELECT r.name
+		           FROM user_roles ur
+		           INNER JOIN roles r ON r.id = ur.role_id
+		           WHERE ur.membership_id = tm.id
+		             AND r.tenant_id = tm.tenant_id
+		             AND (ur.expires_at IS NULL OR ur.expires_at > UTC_TIMESTAMP(6))
+		           ORDER BY r.is_privileged DESC, ur.created_at ASC
+		           LIMIT 1
+		       ), '') AS primary_role
+		FROM iam_users u
+		INNER JOIN tenant_memberships tm ON tm.user_id = u.id AND tm.tenant_id = ?
+		WHERE u.id = ?
+		LIMIT 1`
+	var u domain.IAMUser
+	var phoneBlindIdx, phoneEnc, passwordHash, walletRef sql.NullString
+	var dekErasedAt, lockedUntil, coolingOffUntil sql.NullTime
+	err := getTxOrDB(ctx, r.db).QueryRowContext(ctx, query, tenantID, userID).Scan(
+		&u.ID, &u.DefaultTenantID, &u.Name, &u.Username, &u.EmailBlindIdx, &phoneBlindIdx,
+		&u.EmailEnc, &phoneEnc, &passwordHash, &u.UserType, &u.Status, &u.KYCStatus, &u.Department,
+		&walletRef, &u.UserDEKKMSRef, &dekErasedAt, &u.MFAEnabled, &u.RiskScore,
+		&u.IsVerified, &u.FailedAttempts, &lockedUntil, &coolingOffUntil, &u.CreatedAt, &u.UpdatedAt,
+		&u.Role,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to scan tenant user: %w", err)
+	}
+	u.TenantID = u.DefaultTenantID
+	u.PhoneBlindIdx = phoneBlindIdx.String
+	u.PhoneEnc = phoneEnc.String
+	u.PasswordHash = passwordHash.String
+	u.WalletRef = walletRef.String
+	if dekErasedAt.Valid {
+		u.UserDEKErasedAt = &dekErasedAt.Time
+	}
+	if lockedUntil.Valid {
+		u.LockedUntil = &lockedUntil.Time
+	}
+	if coolingOffUntil.Valid {
+		u.CoolingOffUntil = &coolingOffUntil.Time
+	}
+	return &u, nil
 }
 
 func (r *mysqlUserRepository) GetByEmail(ctx context.Context, email string) (*domain.IAMUser, error) {
@@ -99,9 +153,16 @@ func (r *mysqlUserRepository) List(ctx context.Context, filter domain.UserFilter
 		whereClause = "WHERE " + strings.Join(conditions, " AND ")
 	}
 
+	exec := getTxOrDB(ctx, r.db)
+	fromClause := "FROM iam_users u LEFT JOIN tenant_memberships tm ON tm.user_id = u.id AND tm.tenant_id = u.default_tenant_id"
+	if filter.TenantID != "" {
+		fromClause = "FROM iam_users u INNER JOIN tenant_memberships tm ON tm.user_id = u.id AND tm.tenant_id = ?"
+		args = append([]any{filter.TenantID}, args...)
+	}
+
 	var total int
-	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM iam_users %s", whereClause)
-	if err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
+	countQuery := fmt.Sprintf("SELECT COUNT(DISTINCT u.id) %s %s", fromClause, whereClause)
+	if err := exec.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("failed to count users: %w", err)
 	}
 
@@ -111,14 +172,60 @@ func (r *mysqlUserRepository) List(ctx context.Context, filter domain.UserFilter
 		args = append(args, filter.Limit, filter.Offset)
 	}
 
-	fetchQuery := fmt.Sprintf("SELECT %s FROM iam_users %s ORDER BY created_at DESC%s", userColumns, whereClause, limitOffsetClause)
-	rows, err := r.db.QueryContext(ctx, fetchQuery, args...)
+	fetchQuery := fmt.Sprintf(`
+		SELECT u.id, COALESCE(tm.tenant_id, u.default_tenant_id), u.name, u.username, u.email_blind_idx, u.phone_blind_idx,
+		       u.email_enc, u.phone_enc, u.password_hash, u.user_type, u.status, u.kyc_status, COALESCE(tm.department, u.department),
+		       u.wallet_ref, u.user_dek_kms_ref, u.user_dek_erased_at, u.mfa_enabled, u.risk_score,
+		       u.is_verified, u.failed_attempts, u.locked_until, u.cooling_off_until, u.created_at, u.updated_at,
+		       COALESCE((
+		           SELECT r.name
+		           FROM user_roles ur
+		           INNER JOIN roles r ON r.id = ur.role_id
+		           WHERE ur.membership_id = tm.id
+		             AND r.tenant_id = tm.tenant_id
+		             AND (ur.expires_at IS NULL OR ur.expires_at > UTC_TIMESTAMP(6))
+		           ORDER BY r.is_privileged DESC, ur.created_at ASC
+		           LIMIT 1
+		       ), '') AS primary_role
+		%s %s ORDER BY u.created_at DESC%s`, fromClause, whereClause, limitOffsetClause)
+	rows, err := exec.QueryContext(ctx, fetchQuery, args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to query users: %w", err)
 	}
 	defer rows.Close()
 
-	return scanUserRows(rows), total, nil
+	users := make([]domain.IAMUser, 0)
+	for rows.Next() {
+		var u domain.IAMUser
+		var phoneBlindIdx, phoneEnc, passwordHash, walletRef sql.NullString
+		var dekErasedAt, lockedUntil, coolingOffUntil sql.NullTime
+		err := rows.Scan(
+			&u.ID, &u.DefaultTenantID, &u.Name, &u.Username, &u.EmailBlindIdx, &phoneBlindIdx,
+			&u.EmailEnc, &phoneEnc, &passwordHash, &u.UserType, &u.Status, &u.KYCStatus, &u.Department,
+			&walletRef, &u.UserDEKKMSRef, &dekErasedAt, &u.MFAEnabled, &u.RiskScore,
+			&u.IsVerified, &u.FailedAttempts, &lockedUntil, &coolingOffUntil, &u.CreatedAt, &u.UpdatedAt,
+			&u.Role,
+		)
+		if err != nil {
+			continue
+		}
+		u.TenantID = u.DefaultTenantID
+		u.PhoneBlindIdx = phoneBlindIdx.String
+		u.PhoneEnc = phoneEnc.String
+		u.PasswordHash = passwordHash.String
+		u.WalletRef = walletRef.String
+		if dekErasedAt.Valid {
+			u.UserDEKErasedAt = &dekErasedAt.Time
+		}
+		if lockedUntil.Valid {
+			u.LockedUntil = &lockedUntil.Time
+		}
+		if coolingOffUntil.Valid {
+			u.CoolingOffUntil = &coolingOffUntil.Time
+		}
+		users = append(users, u)
+	}
+	return users, total, nil
 }
 
 func (r *mysqlUserRepository) buildFilterConditions(filter domain.UserFilter) ([]string, []any) {
@@ -126,25 +233,32 @@ func (r *mysqlUserRepository) buildFilterConditions(filter domain.UserFilter) ([
 	var args []any
 
 	if filter.Search != "" {
-		conditions = append(conditions, "(name LIKE ? OR username LIKE ? OR id = ?)")
+		conditions = append(conditions, "(u.name LIKE ? OR u.username LIKE ? OR u.id = ?)")
 		wildcard := "%" + filter.Search + "%"
 		args = append(args, wildcard, wildcard, filter.Search)
 	}
 	if filter.Status != "" {
-		conditions = append(conditions, "status = ?")
+		conditions = append(conditions, "u.status = ?")
 		args = append(args, filter.Status)
 	}
 	if filter.Department != "" {
-		conditions = append(conditions, "department = ?")
+		conditions = append(conditions, "COALESCE(tm.department, u.department) = ?")
 		args = append(args, filter.Department)
 	}
 	if filter.UserType != "" {
-		conditions = append(conditions, "user_type = ?")
+		conditions = append(conditions, "u.user_type = ?")
 		args = append(args, filter.UserType)
 	}
-	if filter.TenantID != "" {
-		conditions = append(conditions, "default_tenant_id = ?")
-		args = append(args, filter.TenantID)
+	if filter.Role != "" {
+		conditions = append(conditions, `EXISTS (
+			SELECT 1 FROM user_roles ur
+			INNER JOIN roles r ON r.id = ur.role_id
+			WHERE ur.membership_id = tm.id
+			  AND r.tenant_id = tm.tenant_id
+			  AND (r.name = ? OR r.id = ?)
+			  AND (ur.expires_at IS NULL OR ur.expires_at > UTC_TIMESTAMP(6))
+		)`)
+		args = append(args, filter.Role, filter.Role)
 	}
 	return conditions, args
 }
@@ -280,6 +394,22 @@ func (r *mysqlUserRepository) UpdateContact(ctx context.Context, id, channel, en
 
 func (r *mysqlUserRepository) SetMFAEnabled(ctx context.Context, id string, enabled bool) error {
 	_, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `UPDATE iam_users SET mfa_enabled = ? WHERE id = ?`, enabled, id)
+	return err
+}
+
+func (r *mysqlUserRepository) UpdateWalletRef(ctx context.Context, userID, walletRef string) error {
+	log.Printf("[ALERT QUERY] UPDATE iam_users wallet_ref for user: %s", userID)
+	_, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `UPDATE iam_users SET wallet_ref = ? WHERE id = ?`, walletRef, userID)
+	return err
+}
+
+func (r *mysqlUserRepository) EraseUserDEKAndClose(ctx context.Context, userID string, erasedAt time.Time) error {
+	log.Printf("[ALERT QUERY] CRYPTOGRAPHIC ERASURE + CLOSE iam_users id=%s", userID)
+	_, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `
+		UPDATE iam_users
+		SET status = 'Closed', user_dek_kms_ref = 'ERASED', user_dek_erased_at = ?, mfa_enabled = 0
+		WHERE id = ?
+	`, erasedAt.UTC(), userID)
 	return err
 }
 

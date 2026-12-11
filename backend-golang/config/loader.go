@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/mail"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -70,11 +72,24 @@ type OTPConfig struct {
 	PrimaryURL   string
 	BackupURL    string
 	APIKey       string
+	BackupAPIKey string
+	ResendAPIKey string
+	ResendFrom   string
 	Timeout      time.Duration
 	StubDelivery bool
 }
 
+type KYCConfig struct {
+	StorageDir         string
+	ClamAVAddr         string
+	S3QuarantineBucket string
+	S3CleanBucket      string
+	S3Endpoint         string
+	S3Region           string
+}
+
 type Config struct {
+	BindHost               string
 	Port                   string
 	MetricsPort            string
 	Environment            string
@@ -82,6 +97,7 @@ type Config struct {
 	Version                string
 	CORSAllowedOrigins     string
 	ArthaPayBaseURL        string
+	ArthaPayWebhookSecret  string
 	InternalHealthSecret   string
 	RedisWarmupMode        bool
 	LogToStdout            bool
@@ -112,6 +128,7 @@ type Config struct {
 	Security     SecurityConfig
 	Shutdown     ShutdownConfig
 	OTP          OTPConfig
+	KYC          KYCConfig
 }
 
 var AppConfig Config
@@ -159,15 +176,23 @@ func Load() (Config, error) {
 		ConnMaxIdleTime: getEnvDuration("DB_REPLICA_CONN_MAX_IDLE_TIME", 5*time.Minute),
 	}
 
+	env := getEnv("ENVIRONMENT", "development")
+	arthaPayDefault := "http://localhost:8085"
+	if strings.EqualFold(env, "production") {
+		arthaPayDefault = ""
+	}
+
 	cfg := Config{
-		Port:                 getEnv("PORT", "8080"),
-		MetricsPort:          getEnv("METRICS_PORT", "9090"),
-		Environment:          getEnv("ENVIRONMENT", "development"),
-		AppName:              getEnv("APP_NAME", "iam-governance"),
-		Version:              getEnv("APP_VERSION", "v1.0.0"),
-		CORSAllowedOrigins:   getEnv("CORS_ALLOWED_ORIGINS", "*"),
-		ArthaPayBaseURL:      getEnv("ARTHAPAY_BASE_URL", "http://localhost:8080"),
-		InternalHealthSecret: getEnv("INTERNAL_HEALTH_SECRET", "dev-internal-health-secret"),
+		BindHost:              getEnv("BIND_HOST", "0.0.0.0"),
+		Port:                  getEnv("PORT", "8080"),
+		MetricsPort:           getEnv("METRICS_PORT", "9090"),
+		Environment:           env,
+		AppName:               getEnv("APP_NAME", "iam-governance"),
+		Version:               getEnv("APP_VERSION", "v1.0.0"),
+		CORSAllowedOrigins:    getEnv("CORS_ALLOWED_ORIGINS", "*"),
+		ArthaPayBaseURL:       strings.TrimSpace(getEnvAllowEmpty("ARTHAPAY_BASE_URL", arthaPayDefault)),
+		ArthaPayWebhookSecret: getEnv("ARTHAPAY_WEBHOOK_SECRET", "dev-arthapay-webhook-hmac-secret"),
+		InternalHealthSecret:  getEnv("INTERNAL_HEALTH_SECRET", "dev-internal-health-secret"),
 		RedisWarmupMode:      getEnvBool("REDIS_WARMUP_MODE", false),
 		LogLevel:             getEnv("LOG_LEVEL", "info"),
 		LogDirectory:         getEnv("LOG_DIRECTORY", "logs"),
@@ -190,16 +215,24 @@ func Load() (Config, error) {
 			ReadTimeout:  getEnvDuration("REDIS_SESSION_READ_TIMEOUT", 500*time.Millisecond),
 			WriteTimeout: getEnvDuration("REDIS_SESSION_WRITE_TIMEOUT", 500*time.Millisecond),
 		},
-		RedisAuthZ: RedisConfig{
-			Addr:         getEnv("REDIS_AUTHZ_ADDR", getEnv("REDIS_SESSION_ADDR", "127.0.0.1:6380")),
-			Password:     getEnvAllowEmpty("REDIS_AUTHZ_PASSWORD", ""),
-			DB:           getEnvInt("REDIS_AUTHZ_DB", 0),
-			PoolSize:     getEnvInt("REDIS_AUTHZ_POOL_SIZE", 50),
-			MinIdleConns: getEnvInt("REDIS_AUTHZ_MIN_IDLE_CONNS", 10),
-			DialTimeout:  getEnvDuration("REDIS_AUTHZ_DIAL_TIMEOUT", 1*time.Second),
-			ReadTimeout:  getEnvDuration("REDIS_AUTHZ_READ_TIMEOUT", 300*time.Millisecond),
-			WriteTimeout: getEnvDuration("REDIS_AUTHZ_WRITE_TIMEOUT", 300*time.Millisecond),
-		},
+		RedisAuthZ: func() RedisConfig {
+			sessionAddr := getEnv("REDIS_SESSION_ADDR", "127.0.0.1:6379")
+			authzAddr := getEnv("REDIS_AUTHZ_ADDR", "127.0.0.1:6380")
+			authzDB := getEnvInt("REDIS_AUTHZ_DB", 0)
+			if authzAddr == sessionAddr && getEnv("REDIS_AUTHZ_DB", "") == "" {
+				authzDB = 1
+			}
+			return RedisConfig{
+				Addr:         authzAddr,
+				Password:     getEnvAllowEmpty("REDIS_AUTHZ_PASSWORD", ""),
+				DB:           authzDB,
+				PoolSize:     getEnvInt("REDIS_AUTHZ_POOL_SIZE", 50),
+				MinIdleConns: getEnvInt("REDIS_AUTHZ_MIN_IDLE_CONNS", 10),
+				DialTimeout:  getEnvDuration("REDIS_AUTHZ_DIAL_TIMEOUT", 1*time.Second),
+				ReadTimeout:  getEnvDuration("REDIS_AUTHZ_READ_TIMEOUT", 300*time.Millisecond),
+				WriteTimeout: getEnvDuration("REDIS_AUTHZ_WRITE_TIMEOUT", 300*time.Millisecond),
+			}
+		}(),
 		Security: SecurityConfig{
 			JWTSecretKey:            jwtSecret,
 			PepperVersion:           getEnv("TOKEN_PEPPER_VERSION", "v1"),
@@ -230,11 +263,22 @@ func Load() (Config, error) {
 			WorkerTimeout: getEnvDuration("SHUTDOWN_WORKER_TIMEOUT", 10*time.Second),
 		},
 		OTP: OTPConfig{
-			PrimaryURL:   getEnv("OTP_PRIMARY_URL", ""),
-			BackupURL:    getEnv("OTP_BACKUP_URL", ""),
+			PrimaryURL:   strings.TrimSpace(getEnv("OTP_PRIMARY_URL", "")),
+			BackupURL:    strings.TrimSpace(getEnv("OTP_BACKUP_URL", "")),
 			APIKey:       getEnv("OTP_API_KEY", ""),
-			Timeout:      getEnvDuration("OTP_TIMEOUT", 3*time.Second),
+			BackupAPIKey: getEnv("OTP_BACKUP_API_KEY", ""),
+			ResendAPIKey: strings.TrimSpace(getEnv("OTP_RESEND_API_KEY", "")),
+			ResendFrom:   strings.TrimSpace(getEnv("OTP_RESEND_FROM", "")),
+			Timeout:      getEnvDuration("OTP_TIMEOUT", time.Second),
 			StubDelivery: getEnvBool("OTP_STUB_DELIVERY", true),
+		},
+		KYC: KYCConfig{
+			StorageDir:         getEnv("KYC_STORAGE_DIR", "storage/kyc"),
+			ClamAVAddr:         strings.TrimSpace(getEnv("CLAMAV_ADDR", "")),
+			S3QuarantineBucket: getEnv("KYC_S3_QUARANTINE_BUCKET", "folksart-kyc-quarantine"),
+			S3CleanBucket:      getEnv("KYC_S3_CLEAN_BUCKET", "folksart-kyc-clean"),
+			S3Endpoint:         strings.TrimSpace(getEnv("KYC_S3_ENDPOINT", "")),
+			S3Region:           getEnv("KYC_S3_REGION", "ap-southeast-1"),
 		},
 	}
 
@@ -272,7 +316,11 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.Security.DefaultTenantSlug) == "" {
 		return errors.New("DEFAULT_TENANT_SLUG must be configured")
 	}
-	if strings.EqualFold(c.Environment, "production") {
+	production := strings.EqualFold(c.Environment, "production")
+	if err := c.OTP.validate(production); err != nil {
+		return err
+	}
+	if production {
 		if strings.TrimSpace(c.CORSAllowedOrigins) == "" || strings.TrimSpace(c.CORSAllowedOrigins) == "*" {
 			return errors.New("CORS_ALLOWED_ORIGINS cannot be empty or wildcard '*' in production")
 		}
@@ -288,11 +336,34 @@ func (c Config) Validate() error {
 		if c.Security.JWTSecretKey == "" || c.Security.JWTSecretKey == "default_secret_key_for_development_only" {
 			return errors.New("JWT_SECRET must be set to a production secret")
 		}
-		if c.OTP.StubDelivery && c.OTP.PrimaryURL == "" {
-			return errors.New("OTP_STUB_DELIVERY must be disabled and an OTP provider configured in production")
-		}
 		if c.InternalHealthSecret == "" || strings.HasPrefix(c.InternalHealthSecret, "dev-") {
 			return errors.New("INTERNAL_HEALTH_SECRET must be set in production")
+		}
+	}
+	return nil
+}
+
+func (c OTPConfig) validate(production bool) error {
+	if c.ResendAPIKey != "" || c.ResendFrom != "" {
+		if _, err := mail.ParseAddress(c.ResendFrom); err != nil || c.ResendAPIKey == "" {
+			return errors.New("OTP_RESEND_API_KEY and a valid OTP_RESEND_FROM are both required for Resend")
+		}
+		if c.PrimaryURL != "" {
+			return errors.New("configure either Resend or OTP_PRIMARY_URL as the OTP primary")
+		}
+	}
+	if production && (c.StubDelivery || (c.PrimaryURL == "" && c.BackupURL == "" && c.ResendAPIKey == "")) {
+		return errors.New("OTP_STUB_DELIVERY must be disabled and an OTP provider configured in production")
+	}
+	for _, endpoint := range []struct{ name, value string }{
+		{"OTP_PRIMARY_URL", c.PrimaryURL}, {"OTP_BACKUP_URL", c.BackupURL},
+	} {
+		if endpoint.value == "" {
+			continue
+		}
+		u, err := url.Parse(endpoint.value)
+		if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && (production || u.Scheme != "http")) {
+			return fmt.Errorf("%s must be a valid HTTP(S) endpoint without user info (HTTPS required in production)", endpoint.name)
 		}
 	}
 	return nil

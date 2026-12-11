@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"folksart-be/backend-golang/config"
 	"folksart-be/backend-golang/httputil"
 	"folksart-be/backend-golang/internal/clients"
+	"folksart-be/backend-golang/internal/domain"
 	"folksart-be/backend-golang/internal/handlers"
 	"folksart-be/backend-golang/internal/infra/redis"
 	"folksart-be/backend-golang/internal/logger"
@@ -121,12 +123,17 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 	notifRepo := repositories.NewNotificationRepository(primaryDB)
 	reportRepo := repositories.NewReportRepository(primaryDB)
 	permRepo := repositories.NewPermissionRepository(primaryDB)
+	sodRepo := repositories.NewSoDRepository(primaryDB)
+	ksRepo := repositories.NewKillSwitchRepository(primaryDB)
+	scimRepo := repositories.NewSCIMRepository(primaryDB)
+	reviewRepo := repositories.NewAccessReviewRepository(primaryDB)
+	recRepo := repositories.NewSupportRecoveryRepository(primaryDB)
 	uow := repositories.NewUnitOfWork(primaryDB)
 
 	otpClient := clients.NewFailoverOTPClient(nil, cfg.OTP.PrimaryURL, cfg.OTP.BackupURL, cfg.OTP.APIKey, cfg.OTP.Timeout, cfg.OTP.StubDelivery,
 		func(provider, status string) {
 			middleware.OTPDeliveryTotal.WithLabelValues(provider, status).Inc()
-		})
+		}).WithResendPrimary(cfg.OTP.ResendAPIKey, cfg.OTP.ResendFrom).WithBackupAPIKey(cfg.OTP.BackupAPIKey)
 	if !strings.EqualFold(cfg.Environment, "production") && cfg.OTP.StubDelivery {
 		// DEV ONLY: no OTP provider configured, so print the code to the console for local testing.
 		otpClient.WithStubSink(func(channel, destination, code, purpose string) {
@@ -135,13 +142,30 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 				zap.String("destination", logger.MaskString(destination)), zap.String("otp_code", code))
 		})
 	}
-	oidcClient := clients.NewOIDCClient(nil)
+	oidcClient := clients.NewOIDCClient(nil).WithAllowLoopbackHTTP(
+		!strings.EqualFold(cfg.Environment, "production") && strings.EqualFold(os.Getenv("ALLOW_LOOPBACK_HTTP_OIDC"), "true"),
+	)
 	arthapayClient := clients.NewArthaPayClient(nil, cfg.ArthaPayBaseURL)
+	kycStore, err := clients.NewLocalObjectStore(cfg.KYC.StorageDir)
+	if err != nil {
+		return nil, fmt.Errorf("init KYC object storage: %w", err)
+	}
+	var avScanner domain.AVScanner
+	if cfg.KYC.ClamAVAddr != "" || strings.EqualFold(cfg.Environment, "development") {
+		avScanner = clients.NewAVScanner(cfg.KYC.ClamAVAddr)
+	}
 
 	// Usecases
-	authZUsecase := usecases.NewAuthZUsecase(authZRepo, sessionStore, authzCache, func(dep, reason string) {
+	fallbackFn := func(dep, reason string) {
 		middleware.AppFallbackTotal.WithLabelValues(dep, reason).Inc()
-	})
+	}
+	epochPub := usecases.NewAuthZEpochPublisher(sessionStore, authzCache, fallbackFn)
+	authZUsecase := usecases.NewAuthZUsecase(authZRepo, sessionStore, authzCache, fallbackFn).WithEpochPublisher(epochPub)
+	reconcileCtx, cancelReconcile := context.WithTimeout(ctx, 5*time.Second)
+	if err := epochPub.ReconcileFromPrimary(reconcileCtx, authZRepo); err != nil {
+		appLogger.Warn("startup authz epoch reconciliation failed; Primary fallback active until recovered", zap.Error(err))
+	}
+	cancelReconcile()
 	authV1Usecase := usecases.NewAuthV1Usecase(usecases.AuthV1Deps{
 		SecCfg:         cfg.Security,
 		UserRepo:       userRepo,
@@ -154,6 +178,7 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 		UoW:            uow,
 		SessionStore:   sessionStore,
 		OTPSender:      otpClient,
+		OTPRateLimiter: sessionStore,
 		Hasher:         hasher,
 		OpaqueMgr:      opaqueMgr,
 		KMS:            kms,
@@ -163,21 +188,80 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 	introspectUsecase := usecases.NewIntrospectUsecase(
 		sessionStore, sessionRepo, userRepo, clientRepo, opaqueMgr, phantomMgr, authZUsecase,
 		func() bool { return cfg.RedisWarmupMode },
-	)
+	).WithAuthoritativeGuard(authZRepo, uow)
 	ssoUsecase := usecases.NewSSOUsecase(
 		cfg.Security, tenantRepo, userRepo, sessionRepo, authZRepo, uow,
 		sessionStore, oidcClient, opaqueMgr, kms, blindKey, authZUsecase,
 	)
-	tenantUsecase := usecases.NewTenantUsecase(tenantRepo, sessionStore, authzCache, cfg.Security.DefaultTenantSlug)
+	tenantUsecase := usecases.NewTenantUsecase(tenantRepo, sessionStore, authzCache, cfg.Security.DefaultTenantSlug).
+		WithKillSwitchDeps(ksRepo, authZRepo, auditRepo, uow)
 
-	userUsecase := usecases.NewUserUsecase(userRepo, auditRepo)
+	userUsecase := usecases.NewUserUsecaseWithDeps(usecases.UserUsecaseDeps{
+		UserRepo:     userRepo,
+		TenantRepo:   tenantRepo,
+		RoleRepo:     roleRepo,
+		SessionRepo:  sessionRepo,
+		SessionStore: sessionStore,
+		AuthZRepo:    authZRepo,
+		AuthZCache:   authzCache,
+		AuditRepo:    auditRepo,
+		UoW:          uow,
+		EpochPub:     epochPub,
+		KMS:          kms,
+		BlindIdxKey:  blindKey,
+	})
 	auditUsecase := usecases.NewAuditUsecase(auditRepo)
 	legacyAuthUsecase := usecases.NewAuthUsecase(userRepo, sessionRepo, arthapayClient)
-	roleUsecase := usecases.NewRoleUsecaseWithInvalidation(roleRepo, permRepo, sessionStore, authzCache)
-	arUsecase := usecases.NewAccessRequestUsecase(arRepo, roleRepo, uow)
-	kycUsecase := usecases.NewKYCUsecase(kycRepo, userRepo)
-	policyUsecase := usecases.NewPolicyUsecase(policyRepo, userRepo)
-	nfUsecase := usecases.NewNotificationUsecase(notifRepo)
+	roleUsecase := usecases.NewRoleUsecaseWithDeps(usecases.RoleUsecaseDeps{
+		RoleRepo:       roleRepo,
+		PermRepo:       permRepo,
+		AuthZRepo:      authZRepo,
+		SoDRepo:        sodRepo,
+		UoW:            uow,
+		SessionStore:   sessionStore,
+		AuthZCache:     authzCache,
+		EpochPublisher: epochPub,
+		OnFallback:     fallbackFn,
+	})
+	arUsecase := usecases.NewAccessRequestUsecaseWithDeps(usecases.AccessRequestUsecaseDeps{
+		ARRepo:         arRepo,
+		RoleRepo:       roleRepo,
+		AuthZRepo:      authZRepo,
+		SoDRepo:        sodRepo,
+		AuthZ:          authZUsecase,
+		IdemRepo:       idemRepo,
+		UoW:            uow,
+		EpochPublisher: epochPub,
+	})
+	sodUsecase := usecases.NewSoDUsecase(sodRepo, roleRepo, uow)
+	scimUsecase := usecases.NewSCIMUsecase(
+		tenantRepo, scimRepo, userRepo, roleRepo, authZRepo, sessionRepo, sessionStore, epochPub, kms, blindKey, uow,
+	)
+	reviewUsecase := usecases.NewAccessReviewUsecase(reviewRepo, roleRepo, authZRepo, idemRepo, auditRepo, epochPub, uow)
+	recUsecase := usecases.NewSupportRecoveryUsecase(recRepo, userRepo, roleRepo, authZRepo, sessionRepo, sessionStore, idemRepo, auditRepo, uow)
+	kycUsecase := usecases.NewKYCUsecaseWithDeps(usecases.KYCUsecaseDeps{
+		KYCRepo:    kycRepo,
+		DocRepo:    kycRepo.(domain.KYCDocumentTransferRepository),
+		UserRepo:   userRepo,
+		RoleRepo:   roleRepo,
+		AuthZRepo:  authZRepo,
+		AuthZ:      authZUsecase,
+		IdemRepo:   idemRepo,
+		UoW:        uow,
+		Storage:    kycStore,
+		Scanner:    avScanner,
+		KMS:        kms,
+		AuditRepo:  auditRepo,
+		NotifRepo:  notifRepo,
+		SigningKey: []byte(cfg.Security.KMSMasterKey),
+	})
+	mfaPhase2Usecase := usecases.NewMFAPhase2Usecase(userRepo, credRepo, sessionStore, opaqueMgr, uow)
+	accountClosureUsecase := usecases.NewAccountClosureUsecase(
+		userRepo, sessionRepo, sessionStore, authZRepo, auditRepo, idemRepo, arthapayClient, uow, cfg.ArthaPayWebhookSecret,
+	)
+	walletOutboxUsecase := usecases.NewWalletOutboxUsecase(outboxRepo, userRepo.(domain.UserAccountLifecycleRepository), arthapayClient)
+	policyUsecase := usecases.NewPolicyUsecaseWithDeps(policyRepo, userRepo, authZRepo, uow, epochPub)
+	nfUsecase := usecases.NewNotificationUsecaseWithDeps(notifRepo, authZRepo, uow)
 	reportUsecase := usecases.NewReportUsecase(reportRepo)
 
 	criticalChecks := map[string]handlers.HealthCheckFunc{
@@ -202,8 +286,8 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 		ReadTimeout:           5 * time.Second,
 		WriteTimeout:          10 * time.Second,
 		IdleTimeout:           60 * time.Second,
-		BodyLimit:             1 * 1024 * 1024,
 		DisableStartupMessage: false,
+		BodyLimit:             12 * 1024 * 1024,
 		AppName:               "FolksArt IAM Governance API",
 		ErrorHandler:          httputil.NewFiberErrorHandler(appLogger),
 	})
@@ -227,25 +311,34 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 	}))
 	app.Use(middleware.RequestTimeout(5 * time.Second))
 
+	authV1Handler := handlers.NewAuthV1Handler(authV1Usecase, 4*time.Second, func(operation string) {
+		appLogger.Warn("anonymous_auth_request_processing_failed", zap.String("operation", operation))
+	}).WithMFAPhase2(mfaPhase2Usecase)
 	routes.RegisterHandlers(app, routes.HandlerContainer{
-		HealthHandler:       healthHandler,
-		AuthV1Handler:       handlers.NewAuthV1Handler(authV1Usecase),
-		IntrospectHandler:   handlers.NewIntrospectHandler(introspectUsecase),
-		SSOHandler:          handlers.NewSSOHandler(ssoUsecase),
-		TenantHandler:       handlers.NewTenantHandler(tenantUsecase),
-		UserHandler:         handlers.NewUserHandler(userUsecase),
-		AuditHandler:        handlers.NewAuditHandler(auditUsecase),
-		AuthHandler:         handlers.NewAuthHandler(legacyAuthUsecase),
-		RoleHandler:         handlers.NewRoleHandler(roleUsecase),
-		ARHandler:           handlers.NewAccessRequestHandler(arUsecase),
-		KYCHandler:          handlers.NewKYCHandler(kycUsecase),
-		PolicyHandler:       handlers.NewPolicyHandler(policyUsecase),
-		NotificationHandler: handlers.NewNotificationHandler(nfUsecase),
-		ReportHandler:       handlers.NewReportHandler(reportUsecase),
-		SessionStore:        sessionStore,
-		RateLimiter:         sessionStore,
-		OpaqueMgr:           opaqueMgr,
-		AuthZEvaluator:      authZUsecase,
+		HealthHandler:          healthHandler,
+		AuthV1Handler:          authV1Handler,
+		IntrospectHandler:      handlers.NewIntrospectHandler(introspectUsecase),
+		SSOHandler:             handlers.NewSSOHandler(ssoUsecase),
+		TenantHandler:          handlers.NewTenantHandler(tenantUsecase),
+		UserHandler:            handlers.NewUserHandler(userUsecase),
+		AuditHandler:           handlers.NewAuditHandler(auditUsecase),
+		AuthHandler:            handlers.NewAuthHandler(legacyAuthUsecase),
+		RoleHandler:            handlers.NewRoleHandler(roleUsecase),
+		ARHandler:              handlers.NewAccessRequestHandler(arUsecase),
+		KYCHandler:             handlers.NewKYCHandler(kycUsecase),
+		PolicyHandler:          handlers.NewPolicyHandler(policyUsecase),
+		NotificationHandler:    handlers.NewNotificationHandler(nfUsecase),
+		ReportHandler:          handlers.NewReportHandler(reportUsecase),
+		AccountHandler:         handlers.NewAccountHandler(accountClosureUsecase),
+		SCIMHandler:            handlers.NewSCIMHandler(scimUsecase),
+		SoDHandler:             handlers.NewSoDHandler(sodUsecase),
+		AccessReviewHandler:    handlers.NewAccessReviewHandler(reviewUsecase),
+		SupportRecoveryHandler: handlers.NewSupportRecoveryHandler(recUsecase),
+		EnableLegacyRoutes:     strings.EqualFold(cfg.Environment, "development"),
+		SessionStore:           sessionStore,
+		RateLimiter:            sessionStore,
+		OpaqueMgr:              opaqueMgr,
+		AuthZEvaluator:         authZUsecase,
 	})
 
 	bgCtx, bgCancel := context.WithCancel(context.Background())
@@ -267,6 +360,105 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 		defer application.bgWG.Done()
 		_ = authzCache.SubscribeInvalidations(bgCtx, nil)
 	}()
+
+	contactAlerts := usecases.NewContactAlertUsecase(outboxRepo, userRepo, kms, otpClient)
+	application.bgWG.Add(1)
+	go func() {
+		defer application.bgWG.Done()
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-bgCtx.Done():
+				return
+			case <-ticker.C:
+				batchCtx, cancelBatch := context.WithTimeout(bgCtx, 5*time.Second)
+				for range 20 {
+					found, err := contactAlerts.DeliverNext(batchCtx)
+					if err != nil {
+						appLogger.Warn("contact-change alert could not be processed", zap.Error(err))
+						break
+					}
+					if !found {
+						break
+					}
+				}
+				cancelBatch()
+			}
+		}
+	}()
+
+	// Single-host epoch reconciliation recovery loop (no-op unless pending/dirty).
+	if strings.TrimSpace(cfg.ArthaPayBaseURL) != "" {
+		application.bgWG.Add(1)
+		go func() {
+			defer application.bgWG.Done()
+			t := time.NewTicker(2 * time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-bgCtx.Done():
+					return
+				case <-t.C:
+					wCtx, cancelW := context.WithTimeout(bgCtx, 5*time.Second)
+					for range 10 {
+						found, err := walletOutboxUsecase.ProcessNext(wCtx, "api-outbox-worker")
+						if err != nil {
+							appLogger.Debug("wallet outbox processing deferred", zap.Error(err))
+							break
+						}
+						if !found {
+							break
+						}
+					}
+					cancelW()
+				}
+			}
+		}()
+	}
+	application.bgWG.Add(1)
+	go func() {
+		defer application.bgWG.Done()
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-bgCtx.Done():
+				return
+			case <-t.C:
+				if !epochPub.NeedsReconcile() {
+					continue
+				}
+				tickCtx, cancelTick := context.WithTimeout(bgCtx, 3*time.Second)
+				if err := epochPub.ReconcileFromPrimary(tickCtx, authZRepo); err != nil {
+					appLogger.Warn("periodic authz epoch reconciliation retry failed", zap.Error(err))
+				} else {
+					appLogger.Info("periodic authz epoch reconciliation recovered")
+				}
+				cancelTick()
+			}
+		}
+	}()
+
+	// Periodic JIT access expiry sweeper (revokes expired JIT user_roles and marks access_requests expired).
+	if p3, ok := arUsecase.(domain.AccessRequestPhase3Usecase); ok {
+		application.bgWG.Add(1)
+		go func() {
+			defer application.bgWG.Done()
+			t := time.NewTicker(30 * time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-bgCtx.Done():
+					return
+				case <-t.C:
+					sCtx, cancelS := context.WithTimeout(bgCtx, 5*time.Second)
+					_, _ = p3.ExpireOverdueJIT(sCtx)
+					cancelS()
+				}
+			}
+		}()
+	}
 
 	application.bgWG.Add(1)
 	go func() {
@@ -297,7 +489,7 @@ func (a *Application) Run() error {
 
 	listenErr := make(chan error, 1)
 	go func() {
-		listenErr <- a.app.Listen("0.0.0.0:" + a.cfg.Port)
+		listenErr <- a.app.Listen(net.JoinHostPort(a.cfg.BindHost, a.cfg.Port))
 	}()
 
 	select {

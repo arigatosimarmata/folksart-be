@@ -1,9 +1,9 @@
 package handlers
 
 import (
-	"github.com/gofiber/fiber/v2"
 	"folksart-be/backend-golang/httputil"
 	"folksart-be/backend-golang/internal/domain"
+	"github.com/gofiber/fiber/v2"
 )
 
 type ReportHandler struct {
@@ -15,15 +15,17 @@ func NewReportHandler(u domain.ReportUsecase) *ReportHandler {
 }
 
 // AccessSummary godoc
-// @Summary Get access governance summary report
-// @Description Return aggregate user/role/access statistics
+// @Summary Get tenant access governance summary report
+// @Description Return aggregate user, role, KYC, and JIT access statistics for the actor's tenant
 // @Tags Reports
 // @Produce json
-// @Success 200 {object} httputil.Response{data=map[string]interface{}}
+// @Success 200 {object} httputil.Response{data=domain.AccessSummary}
+// @Failure 401 {object} httputil.Response
+// @Failure 403 {object} httputil.Response
 // @Security BearerAuth
 // @Router /reports/access-summary [get]
 func (h *ReportHandler) AccessSummary(c *fiber.Ctx) error {
-	resp, err := h.usecase.GetAccessSummary(c.Context())
+	resp, err := h.usecase.GetAccessSummary(c.UserContext())
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}
@@ -31,15 +33,17 @@ func (h *ReportHandler) AccessSummary(c *fiber.Ctx) error {
 }
 
 // RiskTrend godoc
-// @Summary Get risk score trend report
-// @Description Return aggregate adaptive risk trend metrics
+// @Summary Get tenant risk score trend report
+// @Description Return aggregate adaptive risk trend metrics for the actor's tenant
 // @Tags Reports
 // @Produce json
-// @Success 200 {object} httputil.Response{data=map[string]interface{}}
+// @Success 200 {object} httputil.Response{data=[]domain.RiskTrendItem}
+// @Failure 401 {object} httputil.Response
+// @Failure 403 {object} httputil.Response
 // @Security BearerAuth
 // @Router /reports/risk-score-trend [get]
 func (h *ReportHandler) RiskTrend(c *fiber.Ctx) error {
-	resp, err := h.usecase.GetRiskTrend(c.Context())
+	resp, err := h.usecase.GetRiskTrend(c.UserContext())
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}

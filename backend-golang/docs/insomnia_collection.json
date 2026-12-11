@@ -41,6 +41,7 @@
         "role_id": "0193a802-0000-7000-8000-000000000001",
         "ar_id": "REPLACE_WITH_ACCESS_REQUEST_ID",
         "policy_id": "REPLACE_WITH_POLICY_ID",
+        "notification_id": "REPLACE_WITH_NOTIFICATION_ID",
         "sso_provider": "okta",
         "sso_redirect_uri": "http://localhost:3000/auth/sso/callback",
         "sso_state": "REPLACE_WITH_STATE",
@@ -67,6 +68,7 @@
           "role_id",
           "ar_id",
           "policy_id",
+          "notification_id",
           "sso_provider",
           "sso_redirect_uri",
           "sso_state",
@@ -1373,6 +1375,34 @@
       "settingFollowRedirects": "global"
     },
     {
+      "_id": "req_fa_users_get",
+      "_type": "request",
+      "parentId": "fld_fa_users",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}",
+      "name": "Get User by ID",
+      "description": "Get tenant-scoped directory user details",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3950,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
       "_id": "req_fa_users_create",
       "_type": "request",
       "parentId": "fld_fa_users",
@@ -1384,7 +1414,7 @@
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"name\": \"Diana Officer\",\n  \"email\": \"diana@folksart.id\",\n  \"role\": \"Security Officer\",\n  \"department\": \"Security Operations\",\n  \"operator\": \"admin\"\n}"
+        "text": "{\n  \"name\": \"Diana Officer\",\n  \"email\": \"diana@folksart.id\",\n  \"role\": \"audit_readonly\",\n  \"department\": \"Security Operations\"\n}"
       },
       "parameters": [],
       "headers": [
@@ -1419,7 +1449,7 @@
       "method": "PATCH",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"status\": \"Active\",\n  \"kycStatus\": \"Verified\",\n  \"riskScore\": 15,\n  \"mfaEnabled\": true,\n  \"operator\": \"admin\"\n}"
+        "text": "{\n  \"status\": \"Active\",\n  \"riskScore\": 15,\n  \"mfaEnabled\": true\n}"
       },
       "parameters": [],
       "headers": [
@@ -1545,7 +1575,7 @@
       "method": "PATCH",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"operator\": \"kyc_reviewer\",\n  \"status\": \"Verified\",\n  \"note\": \"Identity verified\"\n}"
+        "text": "{\n  \"status\": \"Verified\",\n  \"note\": \"Identity verified\"\n}"
       },
       "parameters": [],
       "headers": [
@@ -1746,7 +1776,7 @@
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"userId\": \"{{ _.user_id }}\",\n  \"roleId\": \"{{ _.role_id }}\",\n  \"reason\": \"Quarterly compliance audit\",\n  \"durationHours\": 4\n}"
+        "text": "{\n  \"roleId\": \"{{ _.role_id }}\",\n  \"reason\": \"Quarterly compliance audit\",\n  \"durationHours\": 4\n}"
       },
       "parameters": [],
       "headers": [
@@ -1781,13 +1811,17 @@
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"operator\": \"manager_approver\",\n  \"note\": \"Approved for 4h\"\n}"
+        "text": "{\n  \"note\": \"Approved for 4h\"\n}"
       },
       "parameters": [],
       "headers": [
         {
           "name": "Authorization",
           "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Idempotency-Key",
+          "value": "{{ _.idempotency_key }}"
         },
         {
           "name": "Content-Type",
@@ -1816,13 +1850,17 @@
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"operator\": \"security_reviewer\",\n  \"reason\": \"Insufficient justification\"\n}"
+        "text": "{\n  \"reason\": \"Insufficient justification\"\n}"
       },
       "parameters": [],
       "headers": [
         {
           "name": "Authorization",
           "value": "Bearer {{ _.access_token }}"
+        },
+        {
+          "name": "Idempotency-Key",
+          "value": "{{ _.idempotency_key }}"
         },
         {
           "name": "Content-Type",
@@ -2041,41 +2079,6 @@
       "settingFollowRedirects": "global"
     },
     {
-      "_id": "req_fa_audit_create",
-      "_type": "request",
-      "parentId": "fld_fa_gov",
-      "modified": 1796410000000,
-      "created": 1796410000000,
-      "url": "{{ _.base_url }}/audit-logs",
-      "name": "Create Audit Log",
-      "description": "",
-      "method": "POST",
-      "body": {
-        "mimeType": "application/json",
-        "text": "{\n  \"actorId\": \"{{ _.user_id }}\",\n  \"actor\": \"alice@folksart.id\",\n  \"action\": \"POLICY_CHECK\",\n  \"target\": \"ciam:profile\",\n  \"severity\": \"INFO\"\n}"
-      },
-      "parameters": [],
-      "headers": [
-        {
-          "name": "Authorization",
-          "value": "Bearer {{ _.access_token }}"
-        },
-        {
-          "name": "Content-Type",
-          "value": "application/json"
-        }
-      ],
-      "authentication": {},
-      "metaSortKey": 6000,
-      "isPrivate": false,
-      "settingStoreCookies": true,
-      "settingSendCookies": true,
-      "settingDisableRenderRequestBody": false,
-      "settingEncodeUrl": true,
-      "settingRebuildPath": true,
-      "settingFollowRedirects": "global"
-    },
-    {
       "_id": "req_fa_audit_sign",
       "_type": "request",
       "parentId": "fld_fa_gov",
@@ -2143,7 +2146,7 @@
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"name\": \"High Risk Login Alert\",\n  \"trigger\": \"auth.login.failed\",\n  \"severity\": \"CRITICAL\",\n  \"channels\": [\n    \"EMAIL\",\n    \"WEBHOOK\"\n  ],\n  \"active\": true\n}"
+        "text": "{\n  \"name\": \"High Risk Login Alert\",\n  \"trigger\": \"auth.login.failed\",\n  \"severity\": \"Critical\",\n  \"channels\": [\n    \"EMAIL\"\n  ],\n  \"active\": true\n}"
       },
       "parameters": [],
       "headers": [
@@ -2186,6 +2189,34 @@
       ],
       "authentication": {},
       "metaSortKey": 6400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_fa_notif_read",
+      "_type": "request",
+      "parentId": "fld_fa_gov",
+      "modified": 1796410000000,
+      "created": 1796410000000,
+      "url": "{{ _.base_url }}/notifications/{{ _.notification_id }}/read",
+      "name": "Mark Notification Read",
+      "description": "Mark own notification as READ",
+      "method": "PATCH",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.access_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 6450,
       "isPrivate": false,
       "settingStoreCookies": true,
       "settingSendCookies": true,

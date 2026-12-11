@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"folksart-be/backend-golang/errs"
+	"folksart-be/backend-golang/internal/ctxutil"
 	"folksart-be/backend-golang/internal/domain"
 	"folksart-be/backend-golang/internal/security"
 	"github.com/golang-jwt/jwt/v5"
@@ -19,6 +20,8 @@ type IntrospectUsecase struct {
 	sessionRepo  domain.SessionRepository
 	userRepo     domain.UserRepository
 	clientRepo   domain.ServiceClientRepository
+	authZRepo    domain.AuthZRepository
+	uow          domain.UnitOfWork
 	opaqueMgr    *security.OpaqueTokenManager
 	phantomJWT   *security.PhantomJWTManager
 	authZ        domain.AuthZEvaluator
@@ -46,6 +49,12 @@ func NewIntrospectUsecase(
 		authZ:        authZ,
 		warmupMode:   warmupMode,
 	}
+}
+
+func (u *IntrospectUsecase) WithAuthoritativeGuard(authZRepo domain.AuthZRepository, uow domain.UnitOfWork) *IntrospectUsecase {
+	u.authZRepo = authZRepo
+	u.uow = uow
+	return u
 }
 
 func (u *IntrospectUsecase) AuthenticateServiceClient(ctx context.Context, clientID, clientSecret, certThumbprint string) (*domain.ServiceClient, error) {
@@ -135,17 +144,33 @@ func (u *IntrospectUsecase) Introspect(ctx context.Context, rawToken string) (*d
 		return &domain.IntrospectionResponse{Active: false}, nil
 	}
 
-	// Instant tenant revocation check (SEC-08).
-	if _, revoked, err := u.sessionStore.GetTenantRevoked(ctx, rec.TenantID); err == nil && revoked {
+	// Instant tenant revocation check (SEC-08); fail closed on store error.
+	if _, revoked, err := u.sessionStore.GetTenantRevoked(ctx, rec.TenantID); err != nil {
+		return nil, fmt.Errorf("%w: tenant revocation check failed", errs.ErrServiceUnavailable)
+	} else if revoked {
 		return &domain.IntrospectionResponse{Active: false}, nil
 	}
 
-	scopes := rec.Scopes
-	authVer := rec.AuthVersion
-	if !rec.IsLimitedRevoke && u.authZ != nil {
-		if resolved, ver, err := u.authZ.ResolveScopes(ctx, rec.TenantID, rec.UserID); err == nil && len(resolved) > 0 {
-			scopes = resolved
-			authVer = ver
+	if u.authZ == nil {
+		return nil, fmt.Errorf("%w: authorizer unavailable", errs.ErrServiceUnavailable)
+	}
+	resolved, ver, err := u.authZ.ResolveScopes(ctx, rec.TenantID, rec.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: scope verification failed", errs.ErrServiceUnavailable)
+	}
+	if ver <= 0 {
+		// Inactive/revoked membership or tenant: reject per contract with no Phantom JWT.
+		return &domain.IntrospectionResponse{Active: false}, nil
+	}
+
+	authVer := ver
+	var scopes []string
+	if rec.IsLimitedRevoke {
+		scopes = filterLimitedRevokeScopes(rec.Scopes)
+	} else {
+		scopes = resolved
+		if scopes == nil {
+			scopes = []string{}
 		}
 	}
 
@@ -196,11 +221,55 @@ func (u *IntrospectUsecase) Introspect(ctx context.Context, rawToken string) (*d
 	return resp, nil
 }
 
+func filterLimitedRevokeScopes(scopes []string) []string {
+	allowed := make([]string, 0, 2)
+	for _, s := range scopes {
+		if s == "sessions:list" || s == "sessions:revoke_for_login" {
+			allowed = append(allowed, s)
+		}
+	}
+	return allowed
+}
+
 func (u *IntrospectUsecase) JWKS() map[string]any {
 	if u.phantomJWT == nil {
 		return map[string]any{"keys": []any{}}
 	}
 	return u.phantomJWT.JWKS()
+}
+
+func (u *IntrospectUsecase) runAuthoritativeClientMutation(ctx context.Context, tenantID string, fn func(txCtx context.Context) error) error {
+	if u.authZRepo == nil {
+		return fn(ctx)
+	}
+	actor, ok := ctxutil.GetActor(ctx)
+	if !ok || strings.TrimSpace(actor.UserID) == "" || strings.TrimSpace(actor.TenantID) == "" {
+		return fmt.Errorf("%w: authenticated tenant actor required", errs.ErrUnauthorized)
+	}
+	if actor.TenantID != tenantID {
+		return errs.ErrForbidden
+	}
+	execTx := func(txCtx context.Context) error {
+		state, err := u.authZRepo.LockMemberAuthZStatePrimary(txCtx, tenantID, actor.UserID, false, "")
+		if err != nil {
+			return fmt.Errorf("%w: %v", errs.ErrServiceUnavailable, err)
+		}
+		if state == nil || state.TenantStatus != "active" || state.MembershipStatus != "active" {
+			return errs.ErrForbidden
+		}
+		if (actor.AuthZTenantVersion > 0 && state.TenantVersion < actor.AuthZTenantVersion) ||
+			(actor.AuthZMemberVersion > 0 && state.MemberVersion < actor.AuthZMemberVersion) {
+			return fmt.Errorf("%w: unconfirmed authz version during mutation", errs.ErrServiceUnavailable)
+		}
+		if !bundleHasPermission(state.Permissions, "iam:service_client:manage") {
+			return errs.ErrForbidden
+		}
+		return fn(txCtx)
+	}
+	if u.uow != nil {
+		return u.uow.Execute(ctx, execTx)
+	}
+	return execTx(ctx)
 }
 
 func (u *IntrospectUsecase) CreateServiceClient(ctx context.Context, tenantID, name, thumbprint string, scopes []string) (clientID, rawSecret string, err error) {
@@ -212,17 +281,22 @@ func (u *IntrospectUsecase) CreateServiceClient(ctx context.Context, tenantID, n
 		return "", "", err
 	}
 	clientID = "sc_" + strings.ReplaceAll(newUUIDv7String(), "-", "")[:20]
-	err = u.clientRepo.Create(ctx, &domain.ServiceClient{
-		ID:                 newUUIDv7String(),
-		TenantID:           tenantID,
-		ClientID:           clientID,
-		Name:               name,
-		SecretHashPrimary:  hash,
-		MTLSCertThumbprint: thumbprint,
-		AllowedScopes:      scopes,
-		Status:             "active",
+	err = u.runAuthoritativeClientMutation(ctx, tenantID, func(txCtx context.Context) error {
+		return u.clientRepo.Create(txCtx, &domain.ServiceClient{
+			ID:                 newUUIDv7String(),
+			TenantID:           tenantID,
+			ClientID:           clientID,
+			Name:               name,
+			SecretHashPrimary:  hash,
+			MTLSCertThumbprint: thumbprint,
+			AllowedScopes:      scopes,
+			Status:             "active",
+		})
 	})
-	return clientID, rawSecret, err
+	if err != nil {
+		return "", "", err
+	}
+	return clientID, rawSecret, nil
 }
 
 func (u *IntrospectUsecase) ListServiceClients(ctx context.Context, tenantID string) ([]domain.ServiceClient, error) {
@@ -249,44 +323,59 @@ func (u *IntrospectUsecase) UpdateServiceClient(ctx context.Context, tenantID, c
 	if strings.TrimSpace(name) == "" && scopes == nil && strings.TrimSpace(thumbprint) == "" {
 		return nil, fmt.Errorf("%w: name, allowedScopes, or mtlsCertThumbprint is required", errs.ErrValidation)
 	}
-	sc, err := u.ownedClient(ctx, tenantID, clientID)
+	var updated *domain.ServiceClient
+	err := u.runAuthoritativeClientMutation(ctx, tenantID, func(txCtx context.Context) error {
+		sc, err := u.ownedClient(txCtx, tenantID, clientID)
+		if err != nil {
+			return err
+		}
+		if sc.Status == "revoked" {
+			return fmt.Errorf("%w: service client is revoked", errs.ErrConflict)
+		}
+		if err := u.clientRepo.UpdateClient(txCtx, clientID, strings.TrimSpace(name), scopes, strings.TrimSpace(thumbprint)); err != nil {
+			return err
+		}
+		updated, err = u.ownedClient(txCtx, tenantID, clientID)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	if sc.Status == "revoked" {
-		return nil, fmt.Errorf("%w: service client is revoked", errs.ErrConflict)
-	}
-	if err := u.clientRepo.UpdateClient(ctx, clientID, strings.TrimSpace(name), scopes, strings.TrimSpace(thumbprint)); err != nil {
-		return nil, err
-	}
-	return u.ownedClient(ctx, tenantID, clientID)
+	return updated, nil
 }
 
 func (u *IntrospectUsecase) RotateServiceClientSecret(ctx context.Context, tenantID, clientID string) (string, error) {
-	if _, err := u.ownedClient(ctx, tenantID, clientID); err != nil {
-		return "", err
-	}
 	rawSecret, hash, err := u.opaqueMgr.GenerateServiceSecret()
 	if err != nil {
 		return "", err
 	}
-	if err := u.clientRepo.RotateSecret(ctx, clientID, hash); err != nil {
+	err = u.runAuthoritativeClientMutation(ctx, tenantID, func(txCtx context.Context) error {
+		if _, err := u.ownedClient(txCtx, tenantID, clientID); err != nil {
+			return err
+		}
+		return u.clientRepo.RotateSecret(txCtx, clientID, hash)
+	})
+	if err != nil {
 		return "", err
 	}
 	return rawSecret, nil
 }
 
 func (u *IntrospectUsecase) RevokeServiceClient(ctx context.Context, tenantID, clientID string) error {
-	if _, err := u.ownedClient(ctx, tenantID, clientID); err != nil {
-		return err
-	}
-	return u.clientRepo.Revoke(ctx, clientID)
+	return u.runAuthoritativeClientMutation(ctx, tenantID, func(txCtx context.Context) error {
+		if _, err := u.ownedClient(txCtx, tenantID, clientID); err != nil {
+			return err
+		}
+		return u.clientRepo.Revoke(txCtx, clientID)
+	})
 }
 
 // DeleteServiceClient permanently removes a client credential (prefer Revoke to keep an audit trail).
 func (u *IntrospectUsecase) DeleteServiceClient(ctx context.Context, tenantID, clientID string) error {
-	if _, err := u.ownedClient(ctx, tenantID, clientID); err != nil {
-		return err
-	}
-	return u.clientRepo.Delete(ctx, clientID)
+	return u.runAuthoritativeClientMutation(ctx, tenantID, func(txCtx context.Context) error {
+		if _, err := u.ownedClient(txCtx, tenantID, clientID); err != nil {
+			return err
+		}
+		return u.clientRepo.Delete(txCtx, clientID)
+	})
 }

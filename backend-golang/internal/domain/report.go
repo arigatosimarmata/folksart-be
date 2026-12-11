@@ -23,8 +23,8 @@ type RiskTrendItem struct {
 }
 
 type ReportRepository interface {
-	GetAccessSummary(ctx context.Context) (*AccessSummary, error)
-	GetRiskTrends(ctx context.Context) ([]RiskTrendItem, error)
+	GetAccessSummary(ctx context.Context, tenantID string) (*AccessSummary, error)
+	GetRiskTrends(ctx context.Context, tenantID string) ([]RiskTrendItem, error)
 }
 
 type ReportUsecase interface {

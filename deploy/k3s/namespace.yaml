@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: folksart-be
+  labels:
+    app.kubernetes.io/name: folksart-be
+    app.kubernetes.io/part-of: folksart

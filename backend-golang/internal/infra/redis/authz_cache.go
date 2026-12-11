@@ -114,6 +114,16 @@ func (c *AuthZCache) ClearL1() {
 	c.mu.Unlock()
 }
 
+func (c *AuthZCache) DeleteBundle(ctx context.Context, key string) error {
+	c.mu.Lock()
+	delete(c.l1, key)
+	c.mu.Unlock()
+	if c.client == nil || key == "" {
+		return nil
+	}
+	return c.client.Del(ctx, key).Err()
+}
+
 func (c *AuthZCache) PublishInvalidation(ctx context.Context, ev domain.InvalidationEvent) error {
 	raw, err := json.Marshal(ev)
 	if err != nil {

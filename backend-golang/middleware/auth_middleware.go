@@ -85,16 +85,27 @@ func OpaqueAuth(store domain.SessionStore, opaqueMgr *security.OpaqueTokenManage
 
 // RequirePermission enforces multi-tenant RBAC + tenant-isolation checks (SEC-04).
 func RequirePermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handler {
-	return requirePermission(evaluator, perm, true)
+	return requirePermission(evaluator, perm, true, false)
 }
 
 // RequirePlatformPermission checks the permission within the caller's own tenant but does not
 // force :tid to equal the caller's tenant (for platform super-admin operations across tenants).
 func RequirePlatformPermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handler {
-	return requirePermission(evaluator, perm, false)
+	return requirePermission(evaluator, perm, false, false)
 }
 
-func requirePermission(evaluator domain.AuthZEvaluator, perm string, enforceTenantParam bool) fiber.Handler {
+// RequireSensitivePermission bypasses distributed cache and checks MySQL Primary authoritatively,
+// stamping confirmed versions onto ActorContext and failing closed (503) if Primary is unavailable.
+func RequireSensitivePermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handler {
+	return requirePermission(evaluator, perm, true, true)
+}
+
+// RequireSensitivePlatformPermission enforces authoritative MySQL Primary checks without :tid equality.
+func RequireSensitivePlatformPermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handler {
+	return requirePermission(evaluator, perm, false, true)
+}
+
+func requirePermission(evaluator domain.AuthZEvaluator, perm string, enforceTenantParam, authoritative bool) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		actor, ok := ctxutil.GetActor(c.UserContext())
 		if !ok || actor.UserID == "" {
@@ -111,12 +122,30 @@ func requirePermission(evaluator domain.AuthZEvaluator, perm string, enforceTena
 		if evaluator == nil {
 			return httputil.WriteErrorResponse(c, errs.ErrForbidden)
 		}
-		allowed, err := evaluator.CheckPermission(c.UserContext(), domain.AuthZRequest{
-			TenantID:  actor.TenantID,
-			UserID:    actor.UserID,
-			ActorType: actor.ActorType,
-			Action:    perm,
-		})
+		req := domain.AuthZRequest{
+			TenantID:      actor.TenantID,
+			UserID:        actor.UserID,
+			ActorType:     actor.ActorType,
+			Action:        perm,
+			Authoritative: authoritative,
+		}
+		var allowed bool
+		var err error
+		if authoritative {
+			if authEval, ok := evaluator.(domain.AuthoritativeAuthZEvaluator); ok {
+				var tVer, mVer int64
+				allowed, tVer, mVer, err = authEval.CheckPermissionAuthoritative(c.UserContext(), req)
+				if err == nil && allowed {
+					actor.AuthZTenantVersion = tVer
+					actor.AuthZMemberVersion = mVer
+					c.SetUserContext(ctxutil.WithActor(c.UserContext(), actor))
+				}
+			} else {
+				allowed, err = evaluator.CheckPermission(c.UserContext(), req)
+			}
+		} else {
+			allowed, err = evaluator.CheckPermission(c.UserContext(), req)
+		}
 		if err != nil {
 			return httputil.WriteErrorResponse(c, err)
 		}

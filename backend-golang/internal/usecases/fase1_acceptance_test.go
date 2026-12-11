@@ -2,10 +2,7 @@ package usecases
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,6 +29,7 @@ type memTenantRepo struct {
 	tenants     map[string]*domain.Tenant
 	idps        map[string]*domain.TenantIDPConfig
 	memberships map[string]*domain.TenantMembership
+	authZRepo   *memAuthZRepo
 }
 
 func newMemTenantRepo() *memTenantRepo {
@@ -80,6 +78,16 @@ func (r *memTenantRepo) UpdateTenantStatus(_ context.Context, tid, status string
 	t := r.tenants[tid]
 	t.Status = status
 	t.TenantAuthZVersion++
+	if r.authZRepo != nil {
+		r.authZRepo.mu.Lock()
+		for _, st := range r.authZRepo.states {
+			if st != nil && st.TenantID == tid {
+				st.TenantStatus = status
+				st.TenantVersion = t.TenantAuthZVersion
+			}
+		}
+		r.authZRepo.mu.Unlock()
+	}
 	return t.TenantAuthZVersion, nil
 }
 func (r *memTenantRepo) GetIDPConfig(_ context.Context, tid, alias string) (*domain.TenantIDPConfig, error) {
@@ -97,6 +105,37 @@ func (r *memTenantRepo) CreateMembership(_ context.Context, m *domain.TenantMemb
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.memberships[m.TenantID+":"+m.UserID] = m
+	if r.authZRepo != nil {
+		tVer := int64(1)
+		tStatus := "active"
+		if t := r.tenants[m.TenantID]; t != nil {
+			if t.TenantAuthZVersion > 0 {
+				tVer = t.TenantAuthZVersion
+			}
+			if t.Status != "" {
+				tStatus = t.Status
+			}
+		}
+		r.authZRepo.mu.Lock()
+		if r.authZRepo.states == nil {
+			r.authZRepo.states = map[string]*domain.MemberAuthZState{}
+		}
+		mVer := m.AuthZVersion
+		if mVer <= 0 {
+			mVer = 1
+		}
+		r.authZRepo.states[m.TenantID+":"+m.UserID] = &domain.MemberAuthZState{
+			MembershipID:     m.ID,
+			TenantID:         m.TenantID,
+			UserID:           m.UserID,
+			MemberVersion:    mVer,
+			TenantVersion:    tVer,
+			TenantStatus:     tStatus,
+			MembershipStatus: m.Status,
+			Permissions:      []string{},
+		}
+		r.authZRepo.mu.Unlock()
+	}
 	return nil
 }
 func (r *memTenantRepo) GetMembership(_ context.Context, tid, uid string) (*domain.TenantMembership, error) {
@@ -109,6 +148,23 @@ func (r *memTenantRepo) BumpMembershipAuthZVersion(_ context.Context, mid string
 	defer r.mu.Unlock()
 	for _, m := range r.memberships {
 		if m.ID == mid {
+			m.AuthZVersion++
+			return m.AuthZVersion, nil
+		}
+	}
+	return 1, nil
+}
+func (r *memTenantRepo) UpdateMembershipStatusAndBumpEpoch(_ context.Context, mid, status, dept string) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, m := range r.memberships {
+		if m.ID == mid {
+			if status != "" {
+				m.Status = status
+			}
+			if dept != "" {
+				m.Department = dept
+			}
 			m.AuthZVersion++
 			return m.AuthZVersion, nil
 		}
@@ -136,13 +192,14 @@ func (r *memCredRepo) CreatePendingRegistration(_ context.Context, reg *domain.P
 	r.pending = append(r.pending, reg)
 	return nil
 }
-func (r *memCredRepo) GetLatestPendingRegistration(_ context.Context, tid, blind string) (*domain.PendingRegistration, error) {
+func (r *memCredRepo) GetLatestPendingRegistration(_ context.Context, tid, blind, deviceID string) (*domain.PendingRegistration, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := len(r.pending) - 1; i >= 0; i-- {
 		p := r.pending[i]
-		if p.TenantID == tid && p.ContactBlindIdx == blind && p.VerifiedAt == nil {
-			return p, nil
+		if p.TenantID == tid && p.ContactBlindIdx == blind && p.DeviceID == deviceID {
+			copy := *p
+			return &copy, nil
 		}
 	}
 	return nil, nil
@@ -152,13 +209,24 @@ func (r *memCredRepo) MarkPendingRegistrationVerified(_ context.Context, id stri
 	defer r.mu.Unlock()
 	now := time.Now().UTC()
 	for _, p := range r.pending {
-		if p.ID == id {
+		if p.ID == id && p.VerifiedAt == nil && p.ExpiresAt.After(now) {
 			p.VerifiedAt = &now
+			return nil
 		}
 	}
-	return nil
+	return errs.ErrUnauthorized
 }
-func (r *memCredRepo) IncrementPendingAttempts(_ context.Context, id string) error { return nil }
+func (r *memCredRepo) ReservePendingOTPAttempt(_ context.Context, id string, limit int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.pending {
+		if p.ID == id && p.VerifiedAt == nil && p.ExpiresAt.After(time.Now()) && p.AttemptCount < limit {
+			p.AttemptCount++
+			return nil
+		}
+	}
+	return errs.ErrUnauthorized
+}
 func (r *memCredRepo) RecordConsents(_ context.Context, _ []domain.UserConsent) error {
 	return nil
 }
@@ -210,8 +278,9 @@ func (r *memCredRepo) GetLatestCredentialVerification(_ context.Context, uid, pu
 	defer r.mu.Unlock()
 	for i := len(r.verifs) - 1; i >= 0; i-- {
 		v := r.verifs[i]
-		if v.UserID == uid && v.Purpose == purpose && v.ConsumedAt == nil {
-			return v, nil
+		if v.UserID == uid && v.Purpose == purpose {
+			copy := *v
+			return &copy, nil
 		}
 	}
 	return nil, nil
@@ -221,11 +290,23 @@ func (r *memCredRepo) ConsumeCredentialVerification(_ context.Context, id string
 	defer r.mu.Unlock()
 	now := time.Now().UTC()
 	for _, v := range r.verifs {
-		if v.ID == id {
+		if v.ID == id && v.ConsumedAt == nil && v.ExpiresAt.After(now) {
 			v.ConsumedAt = &now
+			return nil
 		}
 	}
-	return nil
+	return errs.ErrUnauthorized
+}
+func (r *memCredRepo) ReserveCredentialOTPAttempt(_ context.Context, id string, limit int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, v := range r.verifs {
+		if v.ID == id && v.ConsumedAt == nil && v.ExpiresAt.After(time.Now()) && v.AttemptCount < limit {
+			v.AttemptCount++
+			return nil
+		}
+	}
+	return errs.ErrUnauthorized
 }
 
 type memOutboxRepo struct {
@@ -275,15 +356,84 @@ type memAuthZRepo struct {
 	mu          sync.Mutex
 	primaryHits atomic.Int32
 	states      map[string]*domain.MemberAuthZState
+	err         error
+}
+
+func (r *memAuthZRepo) SetErr(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.err = err
 }
 
 func (r *memAuthZRepo) LoadMemberAuthZStatePrimary(_ context.Context, tid, uid string) (*domain.MemberAuthZState, error) {
 	r.primaryHits.Add(1)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.states[tid+":"+uid], nil
+	if r.err != nil {
+		return nil, r.err
+	}
+	if st, ok := r.states[tid+":"+uid]; ok && st != nil {
+		cp := *st
+		cp.RoleIDs = append([]string(nil), st.RoleIDs...)
+		cp.RoleNames = append([]string(nil), st.RoleNames...)
+		cp.Permissions = append([]string(nil), st.Permissions...)
+		return &cp, nil
+	}
+	return nil, nil
+}
+func (r *memAuthZRepo) LockMemberAuthZStatePrimary(ctx context.Context, tid, uid string, _ bool, _ string) (*domain.MemberAuthZState, error) {
+	return r.LoadMemberAuthZStatePrimary(ctx, tid, uid)
+}
+func (r *memAuthZRepo) ListAuthZEpochsPrimary(_ context.Context) ([]domain.TenantEpochState, []domain.MemberEpochState, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err != nil {
+		return nil, nil, r.err
+	}
+	tSeen := map[string]domain.TenantEpochState{}
+	members := make([]domain.MemberEpochState, 0, len(r.states))
+	for _, st := range r.states {
+		if st == nil {
+			continue
+		}
+		tSeen[st.TenantID] = domain.TenantEpochState{
+			TenantID:      st.TenantID,
+			TenantVersion: st.TenantVersion,
+			Status:        st.TenantStatus,
+		}
+		members = append(members, domain.MemberEpochState{
+			MembershipID:  st.MembershipID,
+			TenantID:      st.TenantID,
+			UserID:        st.UserID,
+			MemberVersion: st.MemberVersion,
+			Status:        st.MembershipStatus,
+		})
+	}
+	tenants := make([]domain.TenantEpochState, 0, len(tSeen))
+	for _, t := range tSeen {
+		tenants = append(tenants, t)
+	}
+	return tenants, members, nil
+}
+func (r *memAuthZRepo) BumpTenantAuthZVersion(_ context.Context, _ string) (int64, error) {
+	return 2, nil
 }
 func (r *memAuthZRepo) AssignRole(_ context.Context, mid, rid, src, by string, exp *time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, st := range r.states {
+		if st != nil && st.MembershipID == mid {
+			st.RoleIDs = append(st.RoleIDs, rid)
+			if rid == "0193a802-0000-7000-8000-000000000001" {
+				st.RoleNames = append(st.RoleNames, "customer_default")
+				st.Permissions = append(st.Permissions,
+					"ciam:profile:read", "ciam:profile:update", "ciam:session:manage",
+					"ciam:mfa:manage", "ciam:contact:change", "ciam:kyc:submit", "ciam:account:close",
+				)
+			}
+			st.MemberVersion++
+		}
+	}
 	return nil
 }
 
@@ -339,6 +489,15 @@ func (r *memUserV1Repo) GetByPhoneBlindIdx(_ context.Context, idx string) (*doma
 	return nil, nil
 }
 func (r *memUserV1Repo) GetByUsername(_ context.Context, un string) (*domain.IAMUser, error) {
+	return nil, nil
+}
+func (r *memUserV1Repo) GetByIDInTenant(_ context.Context, tid, id string) (*domain.IAMUser, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u, ok := r.users[id]; ok && u.DefaultTenantID == tid {
+		cp := *u
+		return &cp, nil
+	}
 	return nil, nil
 }
 func (r *memUserV1Repo) List(_ context.Context, _ domain.UserFilter) ([]domain.IAMUser, int, error) {
@@ -508,6 +667,27 @@ func (r *memSessionV1Repo) RevokeAllByUserID(_ context.Context, uid string) erro
 	}
 	return nil
 }
+func (r *memSessionV1Repo) RevokeByUserInTenant(_ context.Context, tid, uid string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, s := range r.sessions {
+		if s.TenantID == tid && s.UserID == uid {
+			s.IsRevoked = true
+		}
+	}
+	return nil
+}
+
+func (r *memSessionV1Repo) HasRecentDevice(_ context.Context, uid, deviceID string, since time.Time) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, session := range r.sessions {
+		if session.UserID == uid && session.DeviceID == deviceID && !session.CreatedAt.Before(since) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 func (r *memSessionV1Repo) RevokeOtherUserSessions(_ context.Context, uid, keep string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -543,6 +723,7 @@ func TestFase1ExitGate_SEC_CON_DEG(t *testing.T) {
 	outboxRepo := &memOutboxRepo{}
 	idemRepo := &memIdemRepo{}
 	authZRepo := &memAuthZRepo{states: map[string]*domain.MemberAuthZState{}}
+	tenantRepo.authZRepo = authZRepo
 	otpSender := &memOTPSender{}
 
 	authZUC := NewAuthZUsecase(authZRepo, sessStore, authzCache, nil)
@@ -697,8 +878,13 @@ func TestFase1ExitGate_SEC_CON_DEG(t *testing.T) {
 	}
 
 	// ADR-005 & SEC-08: Introspect issues Phantom JWT, and Tenant Kill-Switch revokes immediately
-	login2, err := uc.Login(ctx, domain.LoginV1Input{
+	if _, err := uc.Login(ctx, domain.LoginV1Input{
 		Identifier: "alice.new@folksart.id", Password: "Str0ng!AlicePass99", DeviceID: "dev-fresh",
+	}); !errors.Is(err, errs.ErrCoolingOffActive) {
+		t.Fatalf("SEC-06 expected a new device to be blocked during cooling-off, got %v", err)
+	}
+	login2, err := uc.Login(ctx, domain.LoginV1Input{
+		Identifier: "alice.new@folksart.id", Password: "Str0ng!AlicePass99", DeviceID: "dev-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -725,21 +911,14 @@ func TestWorkforceOIDCSSO_ADR001_ADR006(t *testing.T) {
 	t.Cleanup(func() { _ = cli.Close() })
 	sessStore := redis.NewSessionStore(cli)
 
-	// Mock Enterprise IdP token endpoint returning an id_token payload
-	idpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		header := "eyJhbGciOiJSUzI1NiJ9"
-		payload := "eyJzdWIiOiJvaWRjLTEyMyIsImVtYWlsIjoiYm9iQGFydGVjaC5pZCIsIm5hbWUiOiJCb2IgU2VjdXJpdHkiLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0" // base64url
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"id_token": header + "." + payload + ".sig",
-		})
-	}))
-	defer idpSrv.Close()
-
 	tenantRepo := newMemTenantRepo()
+	authZRepo := &memAuthZRepo{states: map[string]*domain.MemberAuthZState{}}
+	tenantRepo.authZRepo = authZRepo
+	authZUC := NewAuthZUsecase(authZRepo, sessStore, nil, nil)
 	tid := "0193a800-0000-7000-8000-000000000001"
 	_ = tenantRepo.UpsertIDPConfig(context.Background(), &domain.TenantIDPConfig{
 		ID: "idp-1", TenantID: tid, ProviderAlias: "okta", Protocol: "oidc",
-		IssuerURL: idpSrv.URL, ClientID: "folksart-admin", IsActive: true,
+		IssuerURL: "https://idp.example.test", JWKSUri: "https://idp.example.test/jwks", ClientID: "folksart-admin", IsActive: true,
 	})
 
 	userRepo := &memUserV1Repo{users: map[string]*domain.IAMUser{}}
@@ -747,11 +926,11 @@ func TestWorkforceOIDCSSO_ADR001_ADR006(t *testing.T) {
 	opaqueMgr := security.NewOpaqueTokenManager("v1", "test-pepper-secret", "")
 	ssoUC := NewSSOUsecase(
 		config.SecurityConfig{DefaultTenantSlug: "folksart_consumer", AccessTokenTTL: 15 * time.Minute},
-		tenantRepo, userRepo, newMemSessionV1Repo(), &memAuthZRepo{}, &memUoW{},
-		sessStore, clients.NewOIDCClient(nil), opaqueMgr, kms, []byte("test-blind-key-32-bytes-long!!!!"), nil,
+		tenantRepo, userRepo, newMemSessionV1Repo(), authZRepo, &memUoW{},
+		sessStore, testOIDCClient{OIDCClient: clients.NewOIDCClient(nil), email: "bob@artech.id"}, opaqueMgr, kms, []byte("test-blind-key-32-bytes-long!!!!"), authZUC,
 	)
 
-	authURL, err := ssoUC.Authorize(context.Background(), "folksart_consumer", "okta", "https://admin.folksart.id/cb")
+	authURL, err := ssoUC.Authorize(context.Background(), "folksart_consumer", "okta", "https://admin.folksart.id/cb", "")
 	if err != nil || !strings.Contains(authURL.URL, "code_challenge_method=S256") {
 		t.Fatalf("expected PKCE authorize URL, got %+v err=%v", authURL, err)
 	}
@@ -759,4 +938,16 @@ func TestWorkforceOIDCSSO_ADR001_ADR006(t *testing.T) {
 	if err != nil || tok.User == nil || tok.User.UserType != "workforce" || tok.User.PasswordHash != "" {
 		t.Fatalf("ADR-001 expected workforce account without password hash, got %+v err=%v", tok, err)
 	}
+}
+
+type testOIDCClient struct {
+	*clients.OIDCClient
+	email string
+}
+
+func (c testOIDCClient) ExchangeAndVerify(_ context.Context, _ *domain.TenantIDPConfig, _, _, _, nonce string) (*domain.OIDCUserInfo, error) {
+	if nonce == "" {
+		return nil, errors.New("missing OIDC nonce")
+	}
+	return &domain.OIDCUserInfo{Subject: "test-subject", Email: c.email, EmailVerified: true}, nil
 }

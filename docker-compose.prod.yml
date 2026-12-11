@@ -1,0 +1,46 @@
+name: folksart-iam
+
+services:
+  backend:
+    image: ghcr.io/${GHCR_IMAGE_REPOSITORY:-arigatosimarmata/folksart-be}:${IMAGE_TAG:?Set IMAGE_TAG to a release tag}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ENVIRONMENT: production
+      BIND_HOST: "0.0.0.0"
+      PORT: "8080"
+      LOG_TO_FILE: "false"
+      OTP_STUB_DELIVERY: "false"
+      ARGON2_MAX_CONCURRENCY: ${ARGON2_MAX_CONCURRENCY:-2}
+      GOMEMLIMIT: 640MiB
+    ports:
+      - "127.0.0.1:${APP_HTTP_PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - backend-storage:/app/storage
+    stop_grace_period: 35s
+    deploy:
+      resources:
+        limits:
+          memory: 896M
+          cpus: "0.75"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
+      start_period: 5s
+      interval: 3s
+      timeout: 3s
+      retries: 4
+
+  migrate:
+    image: ghcr.io/${GHCR_IMAGE_REPOSITORY:-arigatosimarmata/folksart-be}:${IMAGE_TAG:?Set IMAGE_TAG to a release tag}
+    profiles: [tools]
+    env_file: .env.migration
+    environment:
+      LOG_TO_FILE: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["migrate", "up"]
+
+volumes:
+  backend-storage:

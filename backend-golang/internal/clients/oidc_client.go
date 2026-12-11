@@ -2,21 +2,25 @@ package clients
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"folksart-be/backend-golang/internal/domain"
+	"github.com/coreos/go-oidc/v3/oidc"
 )
 
 // OIDCClient implements OIDC + PKCE (S256) authorization URL building and token exchange.
 type OIDCClient struct {
-	httpClient *http.Client
+	httpClient        *http.Client
+	keys              sync.Map
+	allowLoopbackHTTP bool
 }
 
 func NewOIDCClient(httpClient *http.Client) *OIDCClient {
@@ -26,8 +30,14 @@ func NewOIDCClient(httpClient *http.Client) *OIDCClient {
 	return &OIDCClient{httpClient: httpClient}
 }
 
+// WithAllowLoopbackHTTP permits plain HTTP OIDC endpoints strictly on localhost/127.0.0.1 for non-prod test fixtures.
+func (c *OIDCClient) WithAllowLoopbackHTTP(allow bool) *OIDCClient {
+	c.allowLoopbackHTTP = allow
+	return c
+}
+
 func (c *OIDCClient) BuildAuthorizationURL(cfg *domain.TenantIDPConfig, redirectURI, state, codeChallenge, nonce string) (string, error) {
-	if cfg == nil || cfg.IssuerURL == "" {
+	if !c.validOIDCConfig(cfg) {
 		return "", errors.New("tenant OIDC configuration is incomplete")
 	}
 	authEndpoint := strings.TrimRight(cfg.IssuerURL, "/") + "/authorize"
@@ -48,8 +58,8 @@ func (c *OIDCClient) BuildAuthorizationURL(cfg *domain.TenantIDPConfig, redirect
 	return u.String(), nil
 }
 
-func (c *OIDCClient) ExchangeAndVerify(ctx context.Context, cfg *domain.TenantIDPConfig, code, codeVerifier, redirectURI string) (*domain.OIDCUserInfo, error) {
-	if cfg == nil || cfg.IssuerURL == "" {
+func (c *OIDCClient) ExchangeAndVerify(ctx context.Context, cfg *domain.TenantIDPConfig, code, codeVerifier, redirectURI, nonce string) (*domain.OIDCUserInfo, error) {
+	if !c.validOIDCConfig(cfg) {
 		return nil, errors.New("tenant OIDC configuration is incomplete")
 	}
 	tokenEndpoint := strings.TrimRight(cfg.IssuerURL, "/") + "/token"
@@ -83,47 +93,72 @@ func (c *OIDCClient) ExchangeAndVerify(ctx context.Context, cfg *domain.TenantID
 	var tokenPayload struct {
 		IDToken string `json:"id_token"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&tokenPayload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 256*1024)).Decode(&tokenPayload); err != nil {
 		return nil, fmt.Errorf("decode oidc token response: %w", err)
 	}
 	if tokenPayload.IDToken == "" {
 		return nil, errors.New("missing id_token in oidc response")
 	}
 
-	claims, err := parseJWTClaimsUnverifiedPayload(tokenPayload.IDToken)
+	return c.verify(ctx, cfg, tokenPayload.IDToken, nonce)
+}
+
+func (c *OIDCClient) validOIDCConfig(cfg *domain.TenantIDPConfig) bool {
+	if cfg == nil || cfg.ClientID == "" {
+		return false
+	}
+	for _, raw := range []string{cfg.IssuerURL, cfg.JWKSUri} {
+		u, err := url.Parse(raw)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return false
+		}
+		if u.Scheme == "https" {
+			continue
+		}
+		if c.allowLoopbackHTTP && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (c *OIDCClient) verify(ctx context.Context, cfg *domain.TenantIDPConfig, raw, nonce string) (*domain.OIDCUserInfo, error) {
+	keys, ok := c.keys.Load(cfg.JWKSUri)
+	if !ok {
+		keyContext := oidc.ClientContext(ctx, c.httpClient)
+		keys, _ = c.keys.LoadOrStore(cfg.JWKSUri, oidc.NewRemoteKeySet(keyContext, cfg.JWKSUri))
+	}
+	verifier := oidc.NewVerifier(cfg.IssuerURL, keys.(*oidc.RemoteKeySet), &oidc.Config{
+		ClientID:             cfg.ClientID,
+		SupportedSigningAlgs: []string{oidc.RS256, oidc.ES256, oidc.PS256},
+	})
+	token, err := verifier.Verify(ctx, raw)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("validate OIDC ID token: %w", err)
 	}
-	sub, _ := claims["sub"].(string)
-	email, _ := claims["email"].(string)
-	name, _ := claims["name"].(string)
-	emailVerified, _ := claims["email_verified"].(bool)
-	if sub == "" || email == "" {
-		return nil, errors.New("id_token missing required sub or email claim")
+	if nonce == "" || token.Nonce != nonce {
+		return nil, errors.New("OIDC nonce mismatch")
 	}
+	var claims struct {
+		Email           string `json:"email"`
+		Name            string `json:"name"`
+		EmailVerified   bool   `json:"email_verified"`
+		AuthorizedParty string `json:"azp"`
+	}
+	if err := token.Claims(&claims); err != nil {
+		return nil, fmt.Errorf("read verified OIDC claims: %w", err)
+	}
+	if (len(token.Audience) > 1 || claims.AuthorizedParty != "") && claims.AuthorizedParty != cfg.ClientID {
+		return nil, errors.New("OIDC authorized party mismatch")
+	}
+	email := strings.TrimSpace(claims.Email)
+	if token.Subject == "" || email == "" || !claims.EmailVerified {
+		return nil, errors.New("OIDC requires a subject and verified email")
+	}
+	name := strings.TrimSpace(claims.Name)
 	if name == "" {
 		name = email
 	}
-	return &domain.OIDCUserInfo{
-		Subject:       sub,
-		Email:         email,
-		Name:          name,
-		EmailVerified: emailVerified,
-	}, nil
-}
-
-func parseJWTClaimsUnverifiedPayload(jwtToken string) (map[string]any, error) {
-	parts := strings.Split(jwtToken, ".")
-	if len(parts) != 3 {
-		return nil, errors.New("malformed id_token JWT")
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return nil, fmt.Errorf("decode id_token payload: %w", err)
-	}
-	var claims map[string]any
-	if err := json.Unmarshal(raw, &claims); err != nil {
-		return nil, fmt.Errorf("unmarshal id_token claims: %w", err)
-	}
-	return claims, nil
+	return &domain.OIDCUserInfo{Subject: token.Subject, Email: email, Name: name, EmailVerified: true}, nil
 }

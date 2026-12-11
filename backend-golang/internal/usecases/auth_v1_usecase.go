@@ -7,8 +7,11 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
+	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,22 +23,23 @@ import (
 )
 
 type AuthV1Deps struct {
-	SecCfg           config.SecurityConfig
-	UserRepo         domain.UserRepository
-	TenantRepo       domain.TenantRepository
-	SessionRepo      domain.SessionRepository
-	CredRepo         domain.CredentialRepository
-	AuthZRepo        domain.AuthZRepository
-	OutboxRepo       domain.OutboxRepository
-	IdemRepo         domain.IdempotencyRepository
-	UoW              domain.UnitOfWork
-	SessionStore     domain.SessionStore
-	OTPSender        domain.OTPSender
-	Hasher           *security.Argon2Hasher
-	OpaqueMgr        *security.OpaqueTokenManager
-	KMS              security.KMSProvider
-	BlindIndexKey    []byte
-	AuthZEvaluator   domain.AuthZEvaluator
+	SecCfg         config.SecurityConfig
+	UserRepo       domain.UserRepository
+	TenantRepo     domain.TenantRepository
+	SessionRepo    domain.SessionRepository
+	CredRepo       domain.CredentialRepository
+	AuthZRepo      domain.AuthZRepository
+	OutboxRepo     domain.OutboxRepository
+	IdemRepo       domain.IdempotencyRepository
+	UoW            domain.UnitOfWork
+	SessionStore   domain.SessionStore
+	OTPSender      domain.OTPSender
+	OTPRateLimiter domain.RateLimiter
+	Hasher         *security.Argon2Hasher
+	OpaqueMgr      *security.OpaqueTokenManager
+	KMS            security.KMSProvider
+	BlindIndexKey  []byte
+	AuthZEvaluator domain.AuthZEvaluator
 }
 
 type authV1Usecase struct {
@@ -49,10 +53,29 @@ func NewAuthV1Usecase(deps AuthV1Deps) domain.AuthV1Usecase {
 type pendingRegPayload struct {
 	Name         string `json:"name"`
 	Email        string `json:"email"`
-	Phone        string `json:"phone"`
 	PasswordHash string `json:"password_hash"`
 	TOSVersion   string `json:"tos_version"`
 	IPAddress    string `json:"ip_address"`
+}
+
+const (
+	maxOTPAttempts        = 5
+	registrationReplayTTL = 30 * time.Second
+)
+
+var e164Contact = regexp.MustCompile(`^\+[1-9][0-9]{1,14}$`)
+
+func isEmailContact(contact string) bool {
+	address, err := mail.ParseAddress(contact)
+	return err == nil && address.Address == contact
+}
+
+func (u *authV1Usecase) allowOTPSend(ctx context.Context, scope, subject string) (bool, error) {
+	if u.d.OTPRateLimiter == nil {
+		return true, nil
+	}
+	allowed, _, err := u.d.OTPRateLimiter.Allow(ctx, scope, subject, 1, time.Minute)
+	return allowed, err
 }
 
 func newUUIDv7String() string {
@@ -104,23 +127,24 @@ func (u *authV1Usecase) Register(ctx context.Context, in domain.RegisterRequestI
 		return err
 	}
 
+	channel := strings.ToLower(strings.TrimSpace(in.Channel))
+	contact := strings.ToLower(strings.TrimSpace(in.Email))
+	if (channel != "" && channel != "email") || !isEmailContact(contact) {
+		return fmt.Errorf("%w: registration requires verification of a valid email address", errs.ErrValidation)
+	}
 	tenant, err := u.resolveTenant(ctx, in.TenantSlug)
 	if err != nil {
 		return err
 	}
-
-	channel := strings.ToLower(strings.TrimSpace(in.Channel))
-	if channel == "" {
-		channel = "email"
-	}
-	contact := strings.ToLower(strings.TrimSpace(in.Email))
-	if channel == "phone" && strings.TrimSpace(in.Phone) != "" {
-		contact = strings.TrimSpace(in.Phone)
+	contactBlind := security.BlindIndex(u.d.BlindIndexKey, contact)
+	// A different device's pending registration cannot reserve ownership of an email address.
+	allowed, err := u.allowOTPSend(ctx, "register_otp", tenant.ID+":"+contactBlind+":"+sha256Hex(in.DeviceID))
+	if err != nil || !allowed {
+		return err
 	}
 
-	emailBlind := security.BlindIndex(u.d.BlindIndexKey, in.Email)
 	// Anti-enumeration (SEC-01): if account already exists, return nil silently (202 Accepted)
-	existing, err := u.d.UserRepo.GetByEmailBlindIdx(ctx, emailBlind)
+	existing, err := u.d.UserRepo.GetByEmailBlindIdx(ctx, contactBlind)
 	if err != nil {
 		return err
 	}
@@ -138,8 +162,7 @@ func (u *authV1Usecase) Register(ctx context.Context, in domain.RegisterRequestI
 	}
 	rawPayload, _ := json.Marshal(pendingRegPayload{
 		Name:         strings.TrimSpace(in.Name),
-		Email:        strings.ToLower(strings.TrimSpace(in.Email)),
-		Phone:        strings.TrimSpace(in.Phone),
+		Email:        contact,
 		PasswordHash: pwdHash,
 		TOSVersion:   nonEmpty(in.TOSVersion, "2026-12"),
 		IPAddress:    in.IPAddress,
@@ -154,14 +177,12 @@ func (u *authV1Usecase) Register(ctx context.Context, in domain.RegisterRequestI
 		return err
 	}
 	otpHash := u.d.OpaqueMgr.HashToken("reg:" + contact + ":" + otpCode)
-	contactBlind := security.BlindIndex(u.d.BlindIndexKey, contact)
-
 	reg := &domain.PendingRegistration{
 		ID:                newUUIDv7String(),
 		TenantID:          tenant.ID,
 		NormalizedContact: contact,
 		ContactBlindIdx:   contactBlind,
-		Channel:           channel,
+		Channel:           "email",
 		OTPHash:           otpHash,
 		DeviceID:          in.DeviceID,
 		PayloadEnc:        wrappedRef + "|" + encPayload,
@@ -174,7 +195,7 @@ func (u *authV1Usecase) Register(ctx context.Context, in domain.RegisterRequestI
 	}
 
 	// Synchronous OTP delivery with primary->backup failover; zero plaintext OTP in DB/outbox (SEC-09).
-	return u.d.OTPSender.SendOTP(ctx, channel, contact, otpCode, "register")
+	return u.d.OTPSender.SendOTP(ctx, "email", contact, otpCode, "register")
 }
 
 func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.VerifyRegistrationInput) (*domain.TokenResponse, error) {
@@ -188,17 +209,31 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 
 	contact := strings.ToLower(strings.TrimSpace(in.Contact))
 	contactBlind := security.BlindIndex(u.d.BlindIndexKey, contact)
-	reg, err := u.d.CredRepo.GetLatestPendingRegistration(ctx, tenant.ID, contactBlind)
+	reg, err := u.d.CredRepo.GetLatestPendingRegistration(ctx, tenant.ID, contactBlind, in.DeviceID)
 	if err != nil {
 		return nil, err
 	}
-	if reg == nil || reg.ExpiresAt.Before(time.Now().UTC()) || reg.DeviceID != in.DeviceID {
+	if reg == nil || reg.Channel != "email" || reg.ExpiresAt.Before(time.Now().UTC()) {
 		return nil, fmt.Errorf("%w: invalid or expired registration verification", errs.ErrUnauthorized)
+	}
+	if reg.VerifiedAt == nil {
+		if err := u.d.CredRepo.ReservePendingOTPAttempt(ctx, reg.ID, maxOTPAttempts); err != nil {
+			return nil, err
+		}
+	} else if in.IdempotencyKey == "" || u.d.IdemRepo == nil || time.Since(*reg.VerifiedAt) > registrationReplayTTL {
+		return nil, errs.ErrUnauthorized
+	} else if u.d.OTPRateLimiter != nil {
+		allowed, _, err := u.d.OTPRateLimiter.Allow(ctx, "register_otp_replay", reg.ID, maxOTPAttempts, registrationReplayTTL)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return nil, errs.ErrUnauthorized
+		}
 	}
 
 	expectedHash := u.d.OpaqueMgr.HashToken("reg:" + contact + ":" + strings.TrimSpace(in.OTPCode))
 	if subtle.ConstantTimeCompare([]byte(expectedHash), []byte(reg.OTPHash)) != 1 {
-		_ = u.d.CredRepo.IncrementPendingAttempts(ctx, reg.ID)
 		return nil, fmt.Errorf("%w: invalid OTP code", errs.ErrUnauthorized)
 	}
 
@@ -210,6 +245,27 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 	if err != nil {
 		return nil, err
 	}
+	idemScope := fmt.Sprintf("%s:%s:POST:/api/v1/auth/register/verify", tenant.ID, contactBlind)
+	reqHash := sha256Hex(reg.ID + ":" + reg.OTPHash)
+	idemKey := nonEmpty(in.IdempotencyKey, reg.ID)
+	if reg.VerifiedAt != nil {
+		var replay *domain.TokenResponse
+		err := u.d.UoW.Execute(ctx, func(txCtx context.Context) error {
+			rec, acquired, err := u.d.IdemRepo.Acquire(txCtx, idemScope, idemKey, reqHash, registrationReplayTTL)
+			if err != nil {
+				return err
+			}
+			if acquired {
+				return errs.ErrUnauthorized
+			}
+			replay, err = readRegistrationReplay(rec, reqHash, tempDEK)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return u.checkRegistrationReplay(ctx, replay)
+	}
 	plainJSON, err := security.DecryptPII(tempDEK, parts[1])
 	if err != nil {
 		return nil, err
@@ -220,9 +276,8 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 	}
 
 	emailBlind := security.BlindIndex(u.d.BlindIndexKey, payload.Email)
-	var phoneBlind string
-	if payload.Phone != "" {
-		phoneBlind = security.BlindIndex(u.d.BlindIndexKey, payload.Phone)
+	if payload.Email != contact {
+		return nil, errs.ErrUnauthorized
 	}
 
 	userDEK, userDEKRef, err := u.d.KMS.GenerateWrappedDEK(ctx)
@@ -232,13 +287,6 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 	emailEnc, err := security.EncryptPII(userDEK, payload.Email)
 	if err != nil {
 		return nil, err
-	}
-	var phoneEnc string
-	if payload.Phone != "" {
-		phoneEnc, err = security.EncryptPII(userDEK, payload.Phone)
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	rawAccess, accessHash, err := u.d.OpaqueMgr.GenerateAccessToken()
@@ -265,9 +313,6 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 		Email:           payload.Email,
 		EmailBlindIdx:   emailBlind,
 		EmailEnc:        emailEnc,
-		Phone:           payload.Phone,
-		PhoneBlindIdx:   phoneBlind,
-		PhoneEnc:        phoneEnc,
 		PasswordHash:    payload.PasswordHash,
 		UserType:        "customer",
 		Status:          "Active",
@@ -301,29 +346,19 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 		ExpiresAt:        now.Add(refreshAbsTTL),
 	}
 
-	idemScope := fmt.Sprintf("%s:%s:POST:/api/v1/auth/register/verify", tenant.ID, contactBlind)
-	reqHash := sha256Hex(contact + ":" + in.DeviceID)
-	idemKey := nonEmpty(in.IdempotencyKey, reg.ID)
-
 	var replayResp *domain.TokenResponse
 	err = u.d.UoW.Execute(ctx, func(txCtx context.Context) error {
 		if u.d.IdemRepo != nil {
-			existingIdem, acquired, err := u.d.IdemRepo.Acquire(txCtx, idemScope, idemKey, reqHash, 30*time.Second)
+			existingIdem, acquired, err := u.d.IdemRepo.Acquire(txCtx, idemScope, idemKey, reqHash, registrationReplayTTL)
 			if err != nil {
 				return err
 			}
-			if !acquired && existingIdem != nil {
-				if existingIdem.RequestHash != reqHash {
-					return fmt.Errorf("%w: idempotency payload mismatch", errs.ErrUnprocessableEntity)
+			if !acquired {
+				if in.IdempotencyKey == "" {
+					return errs.ErrUnauthorized
 				}
-				if existingIdem.Status == "COMPLETED" && existingIdem.ResponseBody != "" {
-					var cached domain.TokenResponse
-					if uErr := json.Unmarshal([]byte(existingIdem.ResponseBody), &cached); uErr == nil {
-						replayResp = &cached
-						return nil
-					}
-				}
-				return fmt.Errorf("%w: verification already in progress", errs.ErrConflict)
+				replayResp, err = readRegistrationReplay(existingIdem, reqHash, tempDEK)
+				return err
 			}
 		}
 
@@ -385,8 +420,8 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 				return err
 			}
 		}
-		if u.d.IdemRepo != nil {
-			respJSON, _ := json.Marshal(domain.TokenResponse{
+		if u.d.IdemRepo != nil && in.IdempotencyKey != "" {
+			respJSON, err := json.Marshal(domain.TokenResponse{
 				AccessToken:  rawAccess,
 				RefreshToken: rawRefresh,
 				TokenType:    "Bearer",
@@ -394,7 +429,21 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 				SessionID:    sessionID,
 				User:         user,
 			})
-			return u.d.IdemRepo.Complete(txCtx, idemScope, idemKey, 200, string(respJSON))
+			if err != nil {
+				return err
+			}
+			sealed, err := security.EncryptPII(tempDEK, string(respJSON))
+			if err != nil {
+				return err
+			}
+			body, err := json.Marshal(sealed)
+			if err != nil {
+				return err
+			}
+			return u.d.IdemRepo.Complete(txCtx, idemScope, idemKey, 200, string(body))
+		}
+		if u.d.IdemRepo != nil {
+			return u.d.IdemRepo.Complete(txCtx, idemScope, idemKey, 200, "null")
 		}
 		return nil
 	})
@@ -402,16 +451,27 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 		return nil, err
 	}
 	if replayResp != nil {
-		return replayResp, nil
+		return u.checkRegistrationReplay(ctx, replayResp)
 	}
 
 	if u.d.SessionStore != nil {
+		scopes, authVer, sErr := resolveScopesAuthoritative(ctx, u.d.AuthZEvaluator, tenant.ID, userID)
+		if sErr != nil {
+			return nil, fmt.Errorf("%w: authorization verification failed", errs.ErrServiceUnavailable)
+		}
+		if authVer <= 0 {
+			return nil, errs.ErrForbidden
+		}
 		rsvID := newUUIDv7String()
 		_, _ = u.d.SessionStore.ReserveDeviceSlot(ctx, userID, in.DeviceID, rsvID, now, 30, 4)
 		_ = u.d.SessionStore.CommitDeviceSlot(ctx, userID, in.DeviceID, rsvID, sessionID, now, now, refreshAbsTTL)
-		rec := buildSessionCacheRecord(sess, user, []string{"ciam:profile:read", "ciam:profile:update", "ciam:session:manage", "ciam:mfa:manage", "ciam:contact:change", "ciam:kyc:submit", "ciam:account:close"}, 1, now.Add(accessTTL))
-		_ = u.d.SessionStore.SaveAccessSession(ctx, accessHash, rec, accessTTL)
-		_ = u.d.SessionStore.SaveRefreshSession(ctx, refreshHash, rec, refreshIdleTTL)
+		rec := buildSessionCacheRecord(sess, user, scopes, authVer, now.Add(accessTTL))
+		if err := u.d.SessionStore.SaveAccessSession(ctx, accessHash, rec, accessTTL); err != nil {
+			return nil, fmt.Errorf("%w: session store unavailable", errs.ErrServiceUnavailable)
+		}
+		if err := u.d.SessionStore.SaveRefreshSession(ctx, refreshHash, rec, refreshIdleTTL); err != nil {
+			return nil, fmt.Errorf("%w: session store unavailable", errs.ErrServiceUnavailable)
+		}
 	}
 
 	return &domain.TokenResponse{
@@ -422,6 +482,44 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 		SessionID:    sessionID,
 		User:         user,
 	}, nil
+}
+
+func readRegistrationReplay(rec *domain.IdempotencyRecord, reqHash string, key []byte) (*domain.TokenResponse, error) {
+	if rec == nil || !time.Now().Before(rec.LockedUntil) {
+		return nil, errs.ErrUnauthorized
+	}
+	if rec.RequestHash != reqHash {
+		return nil, fmt.Errorf("%w: idempotency payload mismatch", errs.ErrUnprocessableEntity)
+	}
+	if rec.Status != "COMPLETED" {
+		return nil, errs.ErrConflict
+	}
+	var sealed string
+	if err := json.Unmarshal([]byte(rec.ResponseBody), &sealed); err != nil || sealed == "" {
+		return nil, errs.ErrUnauthorized
+	}
+	response, err := security.DecryptPII(key, sealed)
+	if err != nil {
+		return nil, err
+	}
+	var tokens domain.TokenResponse
+	if err := json.Unmarshal([]byte(response), &tokens); err != nil {
+		return nil, err
+	}
+	return &tokens, nil
+}
+
+func (u *authV1Usecase) checkRegistrationReplay(ctx context.Context, tokens *domain.TokenResponse) (*domain.TokenResponse, error) {
+	if u.d.SessionStore != nil {
+		session, err := u.d.SessionStore.GetAccessSession(ctx, u.d.OpaqueMgr.HashToken(tokens.AccessToken))
+		if err != nil {
+			return nil, errs.ErrServiceUnavailable
+		}
+		if session == nil || session.SessionID != tokens.SessionID {
+			return nil, errs.ErrUnauthorized
+		}
+	}
+	return tokens, nil
 }
 
 func (u *authV1Usecase) Login(ctx context.Context, in domain.LoginV1Input) (*domain.TokenResponse, error) {
@@ -459,7 +557,7 @@ func (u *authV1Usecase) Login(ctx context.Context, in domain.LoginV1Input) (*dom
 	if user.LockedUntil != nil && user.LockedUntil.After(now) {
 		return nil, errs.ErrAccountLocked
 	}
-	if user.PasswordHash == "" {
+	if user.PasswordHash == "" || user.UserType == "workforce" {
 		// Workforce accounts authenticate via Enterprise OIDC/SAML (ADR-001).
 		return nil, fmt.Errorf("%w: password login disabled for workforce identity", errs.ErrForbidden)
 	}
@@ -486,30 +584,66 @@ func (u *authV1Usecase) Login(ctx context.Context, in domain.LoginV1Input) (*dom
 	if user.FailedAttempts > 0 || user.LockedUntil != nil {
 		_ = u.d.UserRepo.UpdateFailedAttempts(ctx, user.ID, 0, nil)
 	}
+	if user.CoolingOffUntil != nil && user.CoolingOffUntil.After(now) {
+		known, err := u.d.SessionRepo.HasRecentDevice(ctx, user.ID, in.DeviceID, now.Add(-nonZeroDuration(u.d.SecCfg.RefreshAbsoluteTTL, 30*24*time.Hour)))
+		if err != nil {
+			return nil, err
+		}
+		if !known {
+			return nil, errs.ErrCoolingOffActive
+		}
+	}
 
 	var mfaVerifiedAt *time.Time
 	if user.MFAEnabled {
-		if strings.TrimSpace(in.TOTPCode) == "" {
-			return nil, errs.ErrStepUpMFARequired
+		if strings.TrimSpace(in.RecoveryCode) != "" {
+			extRepo, ok := u.d.CredRepo.(domain.MFAExtendedRepository)
+			if !ok {
+				return nil, errs.ErrUnauthorized
+			}
+			rcHash := u.d.OpaqueMgr.HashToken(canonicalRecoveryInput(user.ID, in.RecoveryCode))
+			consumed, err := extRepo.ConsumeRecoveryCode(ctx, user.ID, rcHash)
+			if err != nil {
+				return nil, err
+			}
+			if !consumed {
+				return nil, errs.ErrUnauthorized
+			}
+			mfaVerifiedAt = &now
+		} else {
+			if strings.TrimSpace(in.TOTPCode) == "" {
+				return nil, errs.ErrStepUpMFARequired
+			}
+			mfaMethod, err := u.d.CredRepo.GetTOTPMethod(ctx, user.ID)
+			if err != nil || mfaMethod == nil || !mfaMethod.IsVerified {
+				return nil, errs.ErrUnauthorized
+			}
+			dek, err := u.d.KMS.UnwrapDEK(ctx, user.UserDEKKMSRef)
+			if err != nil {
+				return nil, err
+			}
+			secret, err := security.DecryptPII(dek, mfaMethod.SecretEnc)
+			if err != nil {
+				return nil, err
+			}
+			step, ok := security.VerifyTOTPCode(secret, in.TOTPCode, now, mfaMethod.LastTOTPStep)
+			if !ok {
+				return nil, errs.ErrUnauthorized
+			}
+			if err := u.d.CredRepo.UpdateTOTPStepAndVerify(ctx, mfaMethod.ID, step); err != nil {
+				return nil, err
+			}
+			mfaVerifiedAt = &now
 		}
-		mfaMethod, err := u.d.CredRepo.GetTOTPMethod(ctx, user.ID)
-		if err != nil || mfaMethod == nil || !mfaMethod.IsVerified {
-			return nil, errs.ErrUnauthorized
-		}
-		dek, err := u.d.KMS.UnwrapDEK(ctx, user.UserDEKKMSRef)
-		if err != nil {
-			return nil, err
-		}
-		secret, err := security.DecryptPII(dek, mfaMethod.SecretEnc)
-		if err != nil {
-			return nil, err
-		}
-		step, ok := security.VerifyTOTPCode(secret, in.TOTPCode, now, mfaMethod.LastTOTPStep)
-		if !ok {
-			return nil, errs.ErrUnauthorized
-		}
-		_ = u.d.CredRepo.UpdateTOTPStepAndVerify(ctx, mfaMethod.ID, step)
-		mfaVerifiedAt = &now
+	}
+
+	// Verify active tenant/membership and resolve authoritative scopes BEFORE reserving slots or issuing tokens.
+	scopes, authVer, err := resolveScopesAuthoritative(ctx, u.d.AuthZEvaluator, tenant.ID, user.ID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: authorization verification failed", errs.ErrServiceUnavailable)
+	}
+	if authVer <= 0 {
+		return nil, errs.ErrForbidden
 	}
 
 	// Atomic 4-device reservation via Redis Lua (ADR-003).
@@ -536,7 +670,7 @@ func (u *authV1Usecase) Login(ctx context.Context, in domain.LoginV1Input) (*dom
 			return nil, err
 		}
 		limTTL := nonZeroDuration(u.d.SecCfg.LimitedRevokeTTL, 3*time.Minute)
-		_ = u.d.SessionStore.SaveAccessSession(ctx, limHash, domain.SessionCacheRecord{
+		if err := u.d.SessionStore.SaveAccessSession(ctx, limHash, domain.SessionCacheRecord{
 			SessionID:       "lim-" + newUUIDv7String(),
 			UserID:          user.ID,
 			TenantID:        tenant.ID,
@@ -546,7 +680,9 @@ func (u *authV1Usecase) Login(ctx context.Context, in domain.LoginV1Input) (*dom
 			Scopes:          []string{"sessions:list", "sessions:revoke_for_login"},
 			IsLimitedRevoke: true,
 			ExpiresAt:       now.Add(limTTL),
-		}, limTTL)
+		}, limTTL); err != nil {
+			return nil, fmt.Errorf("%w: session store unavailable", errs.ErrServiceUnavailable)
+		}
 
 		return nil, &errs.AppError{
 			StatusCode: 409,
@@ -620,15 +756,17 @@ func (u *authV1Usecase) Login(ctx context.Context, in domain.LoginV1Input) (*dom
 		return nil, err
 	}
 
-	scopes, authVer := []string{"ciam:profile:read", "ciam:profile:update", "ciam:session:manage", "ciam:mfa:manage", "ciam:contact:change", "ciam:kyc:submit", "ciam:account:close"}, int64(1)
-	if u.d.AuthZEvaluator != nil {
-		if resolved, ver, sErr := u.d.AuthZEvaluator.ResolveScopes(ctx, tenant.ID, user.ID); sErr == nil && len(resolved) > 0 {
-			scopes, authVer = resolved, ver
-		}
-	}
 	rec := buildSessionCacheRecord(sess, user, scopes, authVer, now.Add(accessTTL))
-	_ = u.d.SessionStore.SaveAccessSession(ctx, accessHash, rec, accessTTL)
-	_ = u.d.SessionStore.SaveRefreshSession(ctx, refreshHash, rec, refreshIdleTTL)
+	if err := u.d.SessionStore.SaveAccessSession(ctx, accessHash, rec, accessTTL); err != nil {
+		_ = u.d.SessionStore.RollbackDeviceSlot(ctx, user.ID, in.DeviceID, rsvID, rsv.OldSessionRef)
+		_ = u.d.SessionRepo.RevokePartitioned(ctx, sess.ID, sess.CreatedAt)
+		return nil, fmt.Errorf("%w: session store unavailable", errs.ErrServiceUnavailable)
+	}
+	if err := u.d.SessionStore.SaveRefreshSession(ctx, refreshHash, rec, refreshIdleTTL); err != nil {
+		_ = u.d.SessionStore.RollbackDeviceSlot(ctx, user.ID, in.DeviceID, rsvID, rsv.OldSessionRef)
+		_ = u.d.SessionRepo.RevokePartitioned(ctx, sess.ID, sess.CreatedAt)
+		return nil, fmt.Errorf("%w: session store unavailable", errs.ErrServiceUnavailable)
+	}
 
 	u.hydrateDecryptedPII(ctx, user)
 	return &domain.TokenResponse{
@@ -684,15 +822,15 @@ func (u *authV1Usecase) Refresh(ctx context.Context, in domain.RefreshV1Input) (
 			return nil, errs.ErrUnauthorized
 		}
 
-		now := time.Now().UTC()
-		scopes := []string{"ciam:profile:read", "ciam:profile:update", "ciam:session:manage", "ciam:mfa:manage", "ciam:contact:change", "ciam:kyc:submit", "ciam:account:close"}
-		var authVer int64 = 1
-		if u.d.AuthZEvaluator != nil {
-			if resolved, ver, sErr := u.d.AuthZEvaluator.ResolveScopes(ctx, sess.TenantID, sess.UserID); sErr == nil && len(resolved) > 0 {
-				scopes, authVer = resolved, ver
-			}
+		scopes, authVer, sErr := resolveScopesAuthoritative(ctx, u.d.AuthZEvaluator, sess.TenantID, sess.UserID)
+		if sErr != nil {
+			return nil, fmt.Errorf("%w: authorization verification failed", errs.ErrServiceUnavailable)
+		}
+		if authVer <= 0 {
+			return nil, errs.ErrUnauthorized
 		}
 
+		now := time.Now().UTC()
 		newRec := buildSessionCacheRecord(sess, user, scopes, authVer, now.Add(accessTTL))
 		graceOut := domain.RTRGracePayload{
 			AccessToken:  rawAccess,
@@ -840,15 +978,19 @@ func (u *authV1Usecase) RevokeSession(ctx context.Context, userID, targetSession
 
 func (u *authV1Usecase) ForgotPassword(ctx context.Context, _ string, email, _ string) error {
 	norm := strings.ToLower(strings.TrimSpace(email))
-	if norm == "" {
-		return fmt.Errorf("%w: email is required", errs.ErrValidation)
+	if !isEmailContact(norm) {
+		return fmt.Errorf("%w: a valid email address is required", errs.ErrValidation)
 	}
 	blind := security.BlindIndex(u.d.BlindIndexKey, norm)
+	allowed, err := u.allowOTPSend(ctx, "password_reset_otp", blind)
+	if err != nil || !allowed {
+		return err
+	}
 	user, err := u.d.UserRepo.GetByEmailBlindIdx(ctx, blind)
 	if err != nil {
 		return err
 	}
-	if user == nil {
+	if user == nil || user.UserType == "workforce" {
 		return nil // Anti-enumeration 202 Accepted (SEC-01)
 	}
 	otp, err := generateSixDigitOTP()
@@ -878,13 +1020,16 @@ func (u *authV1Usecase) ResetPassword(ctx context.Context, email, otpCode, newPa
 	if err != nil {
 		return err
 	}
-	if user == nil {
+	if user == nil || user.UserType == "workforce" {
 		return errs.ErrUnauthorized
 	}
 
 	verif, err := u.d.CredRepo.GetLatestCredentialVerification(ctx, user.ID, "password_reset")
-	if err != nil || verif == nil || verif.ExpiresAt.Before(time.Now().UTC()) {
+	if err != nil || verif == nil || verif.ConsumedAt != nil || verif.ExpiresAt.Before(time.Now().UTC()) {
 		return errs.ErrUnauthorized
+	}
+	if err := u.d.CredRepo.ReserveCredentialOTPAttempt(ctx, verif.ID, maxOTPAttempts); err != nil {
+		return err
 	}
 	expected := u.d.OpaqueMgr.HashToken("pwdreset:" + user.ID + ":" + strings.TrimSpace(otpCode))
 	if subtle.ConstantTimeCompare([]byte(expected), []byte(verif.OTPHash)) != 1 {
@@ -906,7 +1051,7 @@ func (u *authV1Usecase) ResetPassword(ctx context.Context, email, otpCode, newPa
 	}
 	coolUntil := time.Now().UTC().Add(nonZeroDuration(u.d.SecCfg.CoolingOffDuration, 24*time.Hour))
 
-	if err := u.d.UoW.Execute(ctx, func(txCtx context.Context) error {
+	return u.d.UoW.Execute(ctx, func(txCtx context.Context) error {
 		if err := u.d.CredRepo.ConsumeCredentialVerification(txCtx, verif.ID); err != nil {
 			return err
 		}
@@ -916,13 +1061,15 @@ func (u *authV1Usecase) ResetPassword(ctx context.Context, email, otpCode, newPa
 		if err := u.d.CredRepo.AddPasswordHistory(txCtx, user.ID, newHash); err != nil {
 			return err
 		}
-		return u.d.SessionRepo.RevokeAllByUserID(txCtx, user.ID)
-	}); err != nil {
-		return err
-	}
-
-	u.revokeAllSessionsInRedis(ctx, user.ID)
-	return nil
+		sessions, err := u.d.SessionRepo.ListByUserID(txCtx, user.ID)
+		if err != nil {
+			return err
+		}
+		if err := u.d.SessionRepo.RevokeAllByUserID(txCtx, user.ID); err != nil {
+			return err
+		}
+		return u.revokeCachedSessions(txCtx, sessions, "")
+	})
 }
 
 func (u *authV1Usecase) ChangePassword(ctx context.Context, userID, currentSessionID, currentPassword, newPassword, totpCode string) error {
@@ -964,7 +1111,14 @@ func (u *authV1Usecase) ChangePassword(ctx context.Context, userID, currentSessi
 		if err := u.d.CredRepo.AddPasswordHistory(txCtx, user.ID, newHash); err != nil {
 			return err
 		}
-		return u.d.SessionRepo.RevokeOtherUserSessions(txCtx, user.ID, currentSessionID)
+		sessions, err := u.d.SessionRepo.ListByUserID(txCtx, user.ID)
+		if err != nil {
+			return err
+		}
+		if err := u.d.SessionRepo.RevokeOtherUserSessions(txCtx, user.ID, currentSessionID); err != nil {
+			return err
+		}
+		return u.revokeCachedSessions(txCtx, sessions, currentSessionID)
 	})
 }
 
@@ -975,6 +1129,9 @@ func (u *authV1Usecase) EnrollTOTP(ctx context.Context, userID, accountLabel str
 	}
 	if user.CoolingOffUntil != nil && user.CoolingOffUntil.After(time.Now().UTC()) {
 		return "", "", errs.ErrCoolingOffActive
+	}
+	if user.MFAEnabled {
+		return "", "", fmt.Errorf("%w: TOTP is already enrolled", errs.ErrConflict)
 	}
 	if accountLabel == "" {
 		u.hydrateDecryptedPII(ctx, user)
@@ -1005,7 +1162,13 @@ func (u *authV1Usecase) EnrollTOTP(ctx context.Context, userID, accountLabel str
 	return secret, uri, nil
 }
 
-func (u *authV1Usecase) VerifyTOTP(ctx context.Context, userID, _ string, _ time.Time, code string) error {
+func (u *authV1Usecase) VerifyTOTP(ctx context.Context, userID, sessionID string, _ time.Time, code string) error {
+	if sessionID == "" {
+		return errs.ErrUnauthorized
+	}
+	if u.d.SessionStore == nil {
+		return errs.ErrServiceUnavailable
+	}
 	user, err := u.d.UserRepo.GetByID(ctx, userID)
 	if err != nil || user == nil {
 		return errs.ErrNotFound
@@ -1022,16 +1185,27 @@ func (u *authV1Usecase) VerifyTOTP(ctx context.Context, userID, _ string, _ time
 	if err != nil {
 		return err
 	}
-	step, ok := security.VerifyTOTPCode(secret, code, time.Now().UTC(), m.LastTOTPStep)
+	verifiedAt := time.Now().UTC()
+	step, ok := security.VerifyTOTPCode(secret, code, verifiedAt, m.LastTOTPStep)
 	if !ok {
 		return errs.ErrUnauthorized
 	}
-	return u.d.UoW.Execute(ctx, func(txCtx context.Context) error {
+	err = u.d.UoW.Execute(ctx, func(txCtx context.Context) error {
 		if err := u.d.CredRepo.UpdateTOTPStepAndVerify(txCtx, m.ID, step); err != nil {
 			return err
 		}
+		if user.MFAEnabled {
+			return nil
+		}
 		return u.d.UserRepo.SetMFAEnabled(txCtx, user.ID, true)
 	})
+	if err != nil {
+		return err
+	}
+	if err := u.d.SessionStore.MarkSessionMFA(ctx, sessionID, verifiedAt); err != nil {
+		return fmt.Errorf("%w: record session MFA verification", errs.ErrServiceUnavailable)
+	}
+	return nil
 }
 
 func (u *authV1Usecase) RequestContactChange(ctx context.Context, userID, channel, newValue, currentPassword, totpCode string) error {
@@ -1053,11 +1227,21 @@ func (u *authV1Usecase) RequestContactChange(ctx context.Context, userID, channe
 	}
 
 	channel = strings.ToLower(strings.TrimSpace(channel))
-	purpose := "contact_change_email"
-	if channel == "phone" {
-		purpose = "contact_change_phone"
-	}
 	norm := strings.ToLower(strings.TrimSpace(newValue))
+	purpose := "contact_change_email"
+	switch channel {
+	case "phone":
+		if !e164Contact.MatchString(norm) {
+			return fmt.Errorf("%w: use E.164 phone format", errs.ErrValidation)
+		}
+		purpose = "contact_change_phone"
+	case "email":
+		if !isEmailContact(norm) {
+			return fmt.Errorf("%w: a valid email address is required", errs.ErrValidation)
+		}
+	default:
+		return fmt.Errorf("%w: channel must be email or phone", errs.ErrValidation)
+	}
 	dek, err := u.d.KMS.UnwrapDEK(ctx, user.UserDEKKMSRef)
 	if err != nil {
 		return err
@@ -1096,10 +1280,15 @@ func (u *authV1Usecase) VerifyContactChange(ctx context.Context, userID, channel
 	purpose := "contact_change_email"
 	if channel == "phone" {
 		purpose = "contact_change_phone"
+	} else if channel != "email" {
+		return fmt.Errorf("%w: channel must be email or phone", errs.ErrValidation)
 	}
 	verif, err := u.d.CredRepo.GetLatestCredentialVerification(ctx, userID, purpose)
-	if err != nil || verif == nil || verif.ExpiresAt.Before(time.Now().UTC()) {
+	if err != nil || verif == nil || verif.ConsumedAt != nil || verif.ExpiresAt.Before(time.Now().UTC()) {
 		return errs.ErrUnauthorized
+	}
+	if err := u.d.CredRepo.ReserveCredentialOTPAttempt(ctx, verif.ID, maxOTPAttempts); err != nil {
+		return err
 	}
 	expected := u.d.OpaqueMgr.HashToken(purpose + ":" + userID + ":" + strings.TrimSpace(otpCode))
 	if subtle.ConstantTimeCompare([]byte(expected), []byte(verif.OTPHash)) != 1 {
@@ -1115,15 +1304,20 @@ func (u *authV1Usecase) VerifyContactChange(ctx context.Context, userID, channel
 			return err
 		}
 		if u.d.OutboxRepo != nil {
-			alertPayload, _ := json.Marshal(map[string]any{
-				"user_id":           userID,
-				"channel":           channel,
-				"cooling_off_until": coolUntil.Format(time.RFC3339),
-			})
+			// The destination is the previously verified contact. For first-time phone
+			// binding, alert the existing verified email instead.
+			alert := domain.ContactChangeAlert{Channel: "email", DestinationEnc: user.EmailEnc}
+			if channel == "phone" && user.PhoneEnc != "" {
+				alert = domain.ContactChangeAlert{Channel: "phone", DestinationEnc: user.PhoneEnc}
+			}
+			alertPayload, err := json.Marshal(alert)
+			if err != nil {
+				return err
+			}
 			return u.d.OutboxRepo.Enqueue(txCtx, &domain.OutboxEvent{
 				TenantID:       user.DefaultTenantID,
 				AggregateID:    userID,
-				EventType:      "notification.security_alert",
+				EventType:      domain.ContactChangeAlertEvent,
 				IdempotencyKey: fmt.Sprintf("alert:contact:%s:%s", userID, verif.ID),
 				PayloadJSON:    string(alertPayload),
 			})
@@ -1168,18 +1362,20 @@ func (u *authV1Usecase) checkPasswordReuse(ctx context.Context, userID, newPassw
 	return nil
 }
 
-func (u *authV1Usecase) revokeAllSessionsInRedis(ctx context.Context, userID string) {
+func (u *authV1Usecase) revokeCachedSessions(ctx context.Context, sessions []domain.Session, keepSessionID string) error {
 	if u.d.SessionStore == nil {
-		return
+		return nil
 	}
-	sessions, err := u.d.SessionRepo.ListByUserID(ctx, userID)
-	if err != nil {
-		return
-	}
+	var err error
 	for _, s := range sessions {
-		_ = u.d.SessionStore.RevokeFamily(ctx, s.FamilyID)
-		_ = u.d.SessionStore.RemoveDeviceSlot(ctx, userID, s.DeviceID)
+		if s.ID != keepSessionID {
+			err = errors.Join(err, u.d.SessionStore.RevokeFamily(ctx, s.FamilyID), u.d.SessionStore.RemoveDeviceSlot(ctx, s.UserID, s.DeviceID))
+		}
 	}
+	if err != nil {
+		return fmt.Errorf("%w: session revocation not confirmed", errs.ErrServiceUnavailable)
+	}
+	return nil
 }
 
 func (u *authV1Usecase) hydrateDecryptedPII(ctx context.Context, user *domain.IAMUser) {

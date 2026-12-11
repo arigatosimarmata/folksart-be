@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"github.com/gofiber/fiber/v2"
+	"folksart-be/backend-golang/errs"
 	"folksart-be/backend-golang/httputil"
 	"folksart-be/backend-golang/internal/domain"
 	"folksart-be/backend-golang/internal/dto"
@@ -24,7 +25,7 @@ func NewPolicyHandler(u domain.PolicyUsecase) *PolicyHandler {
 // @Security BearerAuth
 // @Router /policies [get]
 func (h *PolicyHandler) List(c *fiber.Ctx) error {
-	resp, err := h.usecase.ListPolicies(c.Context())
+	resp, err := h.usecase.ListPolicies(c.UserContext())
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}
@@ -58,13 +59,14 @@ func (h *PolicyHandler) Create(c *fiber.Ctx) error {
 		effect = req.Effect
 	}
 
-	resp, err := h.usecase.CreatePolicy(c.Context(), domain.Policy{
+	resp, err := h.usecase.CreatePolicy(c.UserContext(), domain.Policy{
 		Name:            req.Name,
 		Description:     req.Description,
 		Effect:          effect,
 		ResourcePattern: req.ResourcePattern,
 		ActionPattern:   req.ActionPattern,
 		CELExpression:   req.CELExpression,
+		EnforcementMode: req.EnforcementMode,
 		Priority:        req.Priority,
 		IsActive:        req.IsActive,
 	})
@@ -97,13 +99,14 @@ func (h *PolicyHandler) Update(c *fiber.Ctx) error {
 		return httputil.WriteErrorResponse(c, err)
 	}
 
-	resp, err := h.usecase.UpdatePolicy(c.Context(), id, domain.Policy{
+	resp, err := h.usecase.UpdatePolicy(c.UserContext(), id, domain.Policy{
 		Name:            req.Name,
 		Description:     req.Description,
 		Effect:          req.Effect,
 		ResourcePattern: req.ResourcePattern,
 		ActionPattern:   req.ActionPattern,
 		CELExpression:   req.CELExpression,
+		EnforcementMode: req.EnforcementMode,
 		Priority:        req.Priority,
 		IsActive:        req.IsActive,
 	})
@@ -129,7 +132,7 @@ func (h *PolicyHandler) Delete(c *fiber.Ctx) error {
 		return httputil.WriteErrorResponse(c, fiber.ErrBadRequest)
 	}
 
-	err := h.usecase.DeletePolicy(c.Context(), id)
+	err := h.usecase.DeletePolicy(c.UserContext(), id)
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}
@@ -153,7 +156,7 @@ func (h *PolicyHandler) Evaluate(c *fiber.Ctx) error {
 		return httputil.WriteErrorResponse(c, err)
 	}
 
-	resp, err := h.usecase.Evaluate(c.Context(), req.UserID, req.Resource, req.Action)
+	resp, err := h.usecase.Evaluate(c.UserContext(), req.UserID, req.Resource, req.Action)
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}
@@ -174,7 +177,33 @@ func (h *PolicyHandler) Evaluate(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Evaluation complete", res, nil)
 }
 
+func (h *PolicyHandler) Validate(c *fiber.Ctx) error {
+	p3, ok := h.usecase.(domain.PolicyPhase3Usecase)
+	if !ok {
+		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
+	}
+	var req struct {
+		UserID   string `json:"userId"`
+		Resource string `json:"resource"`
+		Action   string `json:"action"`
+	}
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&req); err != nil {
+			return httputil.WriteErrorResponse(c, errs.ErrBadRequest)
+		}
+	}
+	res, err := p3.ValidatePolicy(c.UserContext(), c.Params("id"), req.UserID, req.Resource, req.Action)
+	if err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	return httputil.WriteSuccessResponse(c, "Policy validated", res, nil)
+}
+
 func mapPolicyToDTO(p domain.Policy) dto.PolicyResponse {
+	mode := p.EnforcementMode
+	if mode == "" {
+		mode = "dry_run"
+	}
 	return dto.PolicyResponse{
 		ID:              p.ID,
 		Name:            p.Name,
@@ -183,6 +212,7 @@ func mapPolicyToDTO(p domain.Policy) dto.PolicyResponse {
 		ResourcePattern: p.ResourcePattern,
 		ActionPattern:   p.ActionPattern,
 		CELExpression:   p.CELExpression,
+		EnforcementMode: mode,
 		Priority:        p.Priority,
 		IsActive:        p.IsActive,
 		CreatedAt:       p.CreatedAt.Format("2006-01-02 15:04:05"),

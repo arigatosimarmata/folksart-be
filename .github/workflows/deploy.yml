@@ -1,0 +1,128 @@
+name: Deploy FolksArt IAM
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: folksart-iam-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-push:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      repository: ${{ steps.image.outputs.repository }}
+      tag: ${{ steps.image.outputs.tag }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: backend-golang/go.mod
+          cache-dependency-path: backend-golang/go.sum
+      - name: Test backend
+        working-directory: backend-golang
+        run: go test -mod=readonly ./...
+      - name: Compute image name and tag
+        id: image
+        shell: bash
+        run: |
+          printf 'repository=%s\ntag=sha-%s\n' "${GITHUB_REPOSITORY,,}" "${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: ./backend-golang
+          file: ./backend-golang/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ steps.image.outputs.repository }}:${{ steps.image.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=folksart-production
+          cache-to: type=gha,scope=folksart-production,mode=max
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Copy deployment files and deploy over SSH
+        shell: bash
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_SSH_KNOWN_HOSTS: ${{ vars.SERVER_SSH_KNOWN_HOSTS }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: ${{ vars.GHCR_USER || github.repository_owner }}
+          GHCR_IMAGE_REPOSITORY: ${{ needs.build-and-push.outputs.repository }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.tag }}
+          EXPECTED_IMAGE_DIGEST: ${{ needs.build-and-push.outputs.digest }}
+        run: |
+          : "${SERVER_HOST:?Set SERVER_HOST}"
+          : "${SERVER_USER:?Set SERVER_USER}"
+          : "${SERVER_PORT:?Set SERVER_PORT}"
+          : "${SERVER_SSH_KEY:?Set SERVER_SSH_KEY}"
+          : "${SERVER_SSH_KNOWN_HOSTS:?Set SERVER_SSH_KNOWN_HOSTS to the verified Debian host key}"
+          : "${GHCR_TOKEN:?Set GHCR_TOKEN}"
+          [[ $GHCR_USER =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]]
+          [[ $GHCR_IMAGE_REPOSITORY =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$ ]]
+          [[ $IMAGE_TAG =~ ^sha-[a-f0-9]{7}$ && $EXPECTED_IMAGE_DIGEST =~ ^sha256:[a-f0-9]{64}$ ]]
+
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$SERVER_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SERVER_SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset SERVER_SSH_KEY
+
+          remote=(ssh -F /dev/null -T -p "$SERVER_PORT" -l "$SERVER_USER" -i "$ssh_dir/key"
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -- "$SERVER_HOST")
+
+          tar -czf - docker-compose.prod.yml scripts/deploy.sh | "${remote[@]}" '
+            set -eu
+            cd /opt/app
+            umask 077
+            exec 9>.deploy.lock
+            flock -w 30 9
+            staging=$(mktemp -d .deploy-files.XXXXXXXX)
+            trap '\''rm -rf -- "$staging"'\'' EXIT
+            tar -xzf - -C "$staging"
+            mkdir -p scripts
+            chmod 0755 "$staging/scripts/deploy.sh"
+            mv -f -- "$staging/docker-compose.prod.yml" docker-compose.prod.yml
+            mv -f -- "$staging/scripts/deploy.sh" scripts/deploy.sh
+          '
+
+          printf '%s\n' "$GHCR_TOKEN" | "${remote[@]}" \
+            "cd /opt/app && GHCR_USER='$GHCR_USER' GHCR_IMAGE_REPOSITORY='$GHCR_IMAGE_REPOSITORY' IMAGE_TAG='$IMAGE_TAG' EXPECTED_IMAGE_DIGEST='$EXPECTED_IMAGE_DIGEST' bash scripts/deploy.sh --token-stdin"

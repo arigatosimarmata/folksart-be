@@ -19,6 +19,9 @@ func (m *mockUserRepoForAuth) GetByID(ctx context.Context, id string) (*domain.I
 	}
 	return nil, nil
 }
+func (m *mockUserRepoForAuth) GetByIDInTenant(ctx context.Context, _, id string) (*domain.IAMUser, error) {
+	return m.GetByID(ctx, id)
+}
 
 func (m *mockUserRepoForAuth) GetByEmail(ctx context.Context, email string) (*domain.IAMUser, error) {
 	for _, u := range m.users {
@@ -123,6 +126,9 @@ func (m *mockSessionRepoForAuth) RevokeAllByUserID(ctx context.Context, userID s
 	}
 	return nil
 }
+func (m *mockSessionRepoForAuth) RevokeByUserInTenant(ctx context.Context, _, userID string) error {
+	return m.RevokeAllByUserID(ctx, userID)
+}
 
 func (m *mockSessionRepoForAuth) CreateWithTokenIndex(ctx context.Context, session *domain.Session, _, _ string, _, _ time.Time) error {
 	return m.Create(ctx, session)
@@ -150,6 +156,10 @@ func (m *mockSessionRepoForAuth) RevokeFamily(ctx context.Context, _ string) err
 
 func (m *mockSessionRepoForAuth) RevokeOtherUserSessions(ctx context.Context, _, _ string) error {
 	return nil
+}
+
+func (m *mockSessionRepoForAuth) HasRecentDevice(context.Context, string, string, time.Time) (bool, error) {
+	return false, nil
 }
 
 type mockWalletClientForAuth struct {

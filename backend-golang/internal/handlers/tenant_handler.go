@@ -180,9 +180,100 @@ func (h *TenantHandler) UpsertOIDCProvider(c *fiber.Ctx) error {
 	if err := c.BodyParser(&req); err != nil {
 		return httputil.WriteErrorResponse(c, errs.ErrBadRequest)
 	}
-	cfg, err := h.uc.UpsertOIDCProvider(c.UserContext(), c.Params("tid"), req.ProviderAlias, req.IssuerURL, req.ClientID, req.ClientSecret, req.JWKSUri)
+	cfg, err := h.uc.UpsertIDPConfig(
+		c.UserContext(), c.Params("tid"), req.ProviderAlias, req.Protocol,
+		req.IssuerURL, req.ClientID, req.ClientSecret, req.JWKSUri, req.SAMLMetadataXML, req.IPAllowlist,
+	)
 	if err != nil {
 		return httputil.WriteErrorResponse(c, err)
 	}
-	return httputil.WriteSuccessResponse(c, "OIDC provider configured", cfg, nil)
+	return httputil.WriteSuccessResponse(c, "Identity provider configured", map[string]any{
+		"id": cfg.ID, "providerAlias": cfg.ProviderAlias, "protocol": cfg.Protocol,
+		"issuerUrl": cfg.IssuerURL, "clientId": cfg.ClientID, "jwksUri": cfg.JWKSUri, "isActive": cfg.IsActive,
+	}, nil)
+}
+
+func (h *TenantHandler) UpsertSCIMConfig(c *fiber.Ctx) error {
+	var req dto.UpsertSCIMConfigRequest
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&req); err != nil {
+			return httputil.WriteErrorResponse(c, errs.ErrBadRequest)
+		}
+	}
+	rawToken, cfg, err := h.uc.UpsertSCIMConfig(c.UserContext(), c.Params("tid"), req.ProviderAlias, req.IPAllowlist)
+	if err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	return httputil.WriteSuccessResponse(c, "SCIM token rotated", map[string]any{
+		"providerAlias": cfg.ProviderAlias,
+		"scimToken":     rawToken,
+		"ipAllowlist":   req.IPAllowlist,
+	}, nil)
+}
+
+func (h *TenantHandler) ListKillSwitch(c *fiber.Ctx) error {
+	list, err := h.uc.ListKillSwitchRequests(c.UserContext(), c.Params("tid"))
+	if err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, r := range list {
+		item := map[string]any{
+			"id":          r.ID,
+			"tenantId":    r.TenantID,
+			"scope":       r.Scope,
+			"reason":      r.Reason,
+			"emergency":   r.Emergency,
+			"initiatorId": r.InitiatorID,
+			"status":      r.Status,
+			"createdAt":   r.CreatedAt.UTC().Format(time.RFC3339),
+		}
+		if r.ApproverID != nil {
+			item["approverId"] = *r.ApproverID
+		}
+		if r.ExecutedAt != nil {
+			item["executedAt"] = r.ExecutedAt.UTC().Format(time.RFC3339)
+		}
+		out = append(out, item)
+	}
+	return httputil.WriteSuccessResponse(c, "Kill-switch requests", out, nil)
+}
+
+func (h *TenantHandler) KillSwitch(c *fiber.Ctx) error {
+	var req struct {
+		Scope            string `json:"scope"`
+		Reason           string `json:"reason"`
+		Emergency        bool   `json:"emergency"`
+		ApproveRequestID string `json:"approveRequestId"`
+	}
+	if err := c.BodyParser(&req); err != nil {
+		return httputil.WriteErrorResponse(c, errs.ErrBadRequest)
+	}
+	res, err := h.uc.ExecuteOrInitiateKillSwitch(
+		c.UserContext(), c.Params("tid"), req.Scope, req.Reason, req.Emergency, req.ApproveRequestID,
+	)
+	if err != nil {
+		return httputil.WriteErrorResponse(c, err)
+	}
+	data := map[string]any{
+		"id":                     res.ID,
+		"tenantId":               res.TenantID,
+		"scope":                  res.Scope,
+		"reason":                 res.Reason,
+		"emergency":              res.Emergency,
+		"initiatorId":            res.InitiatorID,
+		"status":                 res.Status,
+		"requiresSecondApprover": res.Status == "pending",
+		"createdAt":              res.CreatedAt.UTC().Format(time.RFC3339),
+	}
+	if res.ApproverID != nil {
+		data["approverId"] = *res.ApproverID
+	}
+	if res.ExecutedAt != nil {
+		data["executedAt"] = res.ExecutedAt.UTC().Format(time.RFC3339)
+	}
+	if res.Status == "pending" {
+		return httputil.WriteAcceptedResponse(c, "Kill-switch initiated; awaiting 2nd platform admin approval", data, nil)
+	}
+	return httputil.WriteSuccessResponse(c, "Tenant kill-switch executed", data, nil)
 }

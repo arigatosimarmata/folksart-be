@@ -19,15 +19,15 @@ type UserResponse struct {
 type EnrollUserRequest struct {
 	Name       string `json:"name" validate:"required"`
 	Email      string `json:"email" validate:"required,email"`
-	Role       string `json:"role" validate:"required"`
+	Role       string `json:"role,omitempty"`
 	Department string `json:"department" validate:"required"`
-	Operator   string `json:"operator" validate:"required"`
+	Operator   string `json:"operator,omitempty"`
 }
 
 type UpdateUserRequest struct {
 	Status     *string `json:"status"`
-	KYCStatus  *string `json:"kycStatus"`
+	KYCStatus  *string `json:"kycStatus,omitempty"`
 	RiskScore  *int    `json:"riskScore"`
 	MFAEnabled *bool   `json:"mfaEnabled"`
-	Operator   string  `json:"operator" validate:"required"`
+	Operator   string  `json:"operator,omitempty"`
 }

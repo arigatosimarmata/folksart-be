@@ -1,22 +1,18 @@
 package dto
 
 type AuditLogResponse struct {
-	ID             string `json:"id"`
-	Timestamp      string `json:"timestamp"`
-	ActorID        string `json:"actorId"`
-	Actor          string `json:"actor"`
-	Action         string `json:"action"`
-	Target         string `json:"target"`
-	Severity       string `json:"severity"`
-	IPAddress      string `json:"ipAddress"`
-	PreviousHash   string `json:"previousHash"`
-	CurrentHash    string `json:"currentHash"`
-}
-
-type CreateAuditLogRequest struct {
-	ActorID  string `json:"actorId"`
-	Actor    string `json:"actor" validate:"required"`
-	Action   string `json:"action" validate:"required"`
-	Target   string `json:"target"`
-	Severity string `json:"severity" validate:"required"`
+	ID           string `json:"id"`
+	TenantID     string `json:"tenantId,omitempty"`
+	PartitionSeq uint64 `json:"partitionSeq,omitempty"`
+	Timestamp    string `json:"timestamp"`
+	ActorID      string `json:"actorId"`
+	Actor        string `json:"actor"`
+	Action       string `json:"action"`
+	Target       string `json:"target"`
+	Severity     string `json:"severity"`
+	Outcome      string `json:"outcome,omitempty"`
+	TraceID      string `json:"traceId,omitempty"`
+	IPAddress    string `json:"ipAddress"`
+	PreviousHash string `json:"previousHash,omitempty"`
+	CurrentHash  string `json:"currentHash"`
 }

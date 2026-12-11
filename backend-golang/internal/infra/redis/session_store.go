@@ -27,11 +27,15 @@ var rtrRotateWithGraceLua string
 //go:embed lua/sliding_window_ratelimit.lua
 var slidingWindowRateLimitLua string
 
+//go:embed lua/set_epoch_monotonic.lua
+var setEpochMonotonicLua string
+
 var (
-	reserveDeviceScript    = goredis.NewScript(reserveDeviceSlotLua)
-	commitOrRollbackScript = goredis.NewScript(commitOrRollbackDeviceSlotLua)
-	rtrRotateScript        = goredis.NewScript(rtrRotateWithGraceLua)
-	rateLimitScript        = goredis.NewScript(slidingWindowRateLimitLua)
+	reserveDeviceScript     = goredis.NewScript(reserveDeviceSlotLua)
+	commitOrRollbackScript  = goredis.NewScript(commitOrRollbackDeviceSlotLua)
+	rtrRotateScript         = goredis.NewScript(rtrRotateWithGraceLua)
+	rateLimitScript         = goredis.NewScript(slidingWindowRateLimitLua)
+	setEpochMonotonicScript = goredis.NewScript(setEpochMonotonicLua)
 )
 
 const familyKeyTTL = 30 * 24 * time.Hour
@@ -84,6 +88,14 @@ func (s *SessionStore) SaveAccessSession(ctx context.Context, accessHash string,
 	return err
 }
 
+const stepUpValidity = 5 * time.Minute
+
+func sessionMFAKey(sessionID string) string { return "sess:mfa:" + sessionID }
+
+func (s *SessionStore) MarkSessionMFA(ctx context.Context, sessionID string, verifiedAt time.Time) error {
+	return s.client.Set(ctx, sessionMFAKey(sessionID), verifiedAt.UTC().Format(time.RFC3339Nano), stepUpValidity).Err()
+}
+
 func (s *SessionStore) GetAccessSession(ctx context.Context, accessHash string) (*domain.SessionCacheRecord, error) {
 	val, err := s.client.Get(ctx, accessKey(accessHash)).Result()
 	if errors.Is(err, goredis.Nil) {
@@ -95,6 +107,16 @@ func (s *SessionStore) GetAccessSession(ctx context.Context, accessHash string) 
 	var rec domain.SessionCacheRecord
 	if err := json.Unmarshal([]byte(val), &rec); err != nil {
 		return nil, fmt.Errorf("unmarshal access session: %w", err)
+	}
+	if !rec.IsLimitedRevoke && rec.SessionID != "" {
+		rawTime, err := s.client.Get(ctx, sessionMFAKey(rec.SessionID)).Result()
+		if err != nil && !errors.Is(err, goredis.Nil) {
+			return nil, err
+		}
+		if marked, err := time.Parse(time.RFC3339Nano, rawTime); err == nil &&
+			(rec.MFAVerifiedAt == nil || marked.After(*rec.MFAVerifiedAt)) {
+			rec.MFAVerifiedAt = &marked
+		}
 	}
 	return &rec, nil
 }
@@ -366,31 +388,38 @@ func (s *SessionStore) GetEpochVersions(ctx context.Context, tenantID, membershi
 		return 0, 0, nil, err
 	}
 
-	parseOrDefault := func(cmd *goredis.StringCmd) int64 {
+	parseOrZero := func(cmd *goredis.StringCmd) int64 {
 		v, err := cmd.Int64()
 		if err != nil || v <= 0 {
-			return 1
+			return 0
 		}
 		return v
 	}
 
 	roleVers := make(map[string]int64, len(roleIDs))
 	for rid, cmd := range rCmds {
-		roleVers[rid] = parseOrDefault(cmd)
+		roleVers[rid] = parseOrZero(cmd)
 	}
-	return parseOrDefault(tCmd), parseOrDefault(mCmd), roleVers, nil
+	return parseOrZero(tCmd), parseOrZero(mCmd), roleVers, nil
+}
+
+func (s *SessionStore) setEpochMonotonic(ctx context.Context, key string, version int64) error {
+	if version <= 0 {
+		return fmt.Errorf("epoch version must be positive: %d", version)
+	}
+	return setEpochMonotonicScript.Run(ctx, s.client, []string{key}, version).Err()
 }
 
 func (s *SessionStore) SetTenantEpoch(ctx context.Context, tenantID string, version int64) error {
-	return s.client.Set(ctx, verTenantKey(tenantID), version, 0).Err()
+	return s.setEpochMonotonic(ctx, verTenantKey(tenantID), version)
 }
 
 func (s *SessionStore) SetMemberEpoch(ctx context.Context, membershipID string, version int64) error {
-	return s.client.Set(ctx, verMemberKey(membershipID), version, 0).Err()
+	return s.setEpochMonotonic(ctx, verMemberKey(membershipID), version)
 }
 
 func (s *SessionStore) SetRoleEpoch(ctx context.Context, roleID string, version int64) error {
-	return s.client.Set(ctx, verRoleKey(roleID), version, 0).Err()
+	return s.setEpochMonotonic(ctx, verRoleKey(roleID), version)
 }
 
 func (s *SessionStore) SaveOIDCState(ctx context.Context, state, payloadJSON string, ttl time.Duration) error {
