@@ -430,3 +430,107 @@ func TestPromotedGovernanceRoutesEndToEnd(t *testing.T) {
 		t.Fatalf("expected 200 GET /reports/risk-score-trend, got %d", stRep2)
 	}
 }
+
+type routeMemAccessReviewRepo struct{}
+
+func (r *routeMemAccessReviewRepo) ListInTenant(_ context.Context, _ string) ([]domain.AccessReview, error) {
+	return []domain.AccessReview{}, nil
+}
+func (r *routeMemAccessReviewRepo) GetByIDInTenant(_ context.Context, _, _ string) (*domain.AccessReview, error) {
+	return nil, nil
+}
+func (r *routeMemAccessReviewRepo) CreateCampaignWithTenantRoles(_ context.Context, _ *domain.AccessReview) error {
+	return nil
+}
+func (r *routeMemAccessReviewRepo) GetItemInTenant(_ context.Context, _, _, _ string) (*domain.AccessReviewItem, error) {
+	return nil, nil
+}
+func (r *routeMemAccessReviewRepo) CertifyItemConditional(_ context.Context, _, _, _, _ string, _ time.Time) (bool, error) {
+	return false, nil
+}
+func (r *routeMemAccessReviewRepo) CompleteCampaignIfAllDecided(_ context.Context, _ string) (bool, error) {
+	return false, nil
+}
+
+type routeMemSupportRecRepo struct{}
+
+func (r *routeMemSupportRecRepo) ListInTenant(_ context.Context, _ string) ([]domain.SupportRecoveryRequest, error) {
+	return []domain.SupportRecoveryRequest{}, nil
+}
+func (r *routeMemSupportRecRepo) GetByIDInTenant(_ context.Context, _, _ string) (*domain.SupportRecoveryRequest, error) {
+	return nil, nil
+}
+func (r *routeMemSupportRecRepo) Create(_ context.Context, _ *domain.SupportRecoveryRequest) error {
+	return nil
+}
+func (r *routeMemSupportRecRepo) DecideConditional(_ context.Context, _, _, _, _ string, _ time.Time) (bool, error) {
+	return false, nil
+}
+
+func TestAccessReviewsAndSupportRecoveryListRequireRBAC(t *testing.T) {
+	mrSess := miniredis.RunT(t)
+	mrAuthZ := miniredis.RunT(t)
+	sessCli := goredis.NewClient(&goredis.Options{Addr: mrSess.Addr()})
+	authzCli := goredis.NewClient(&goredis.Options{Addr: mrAuthZ.Addr()})
+	t.Cleanup(func() { _ = sessCli.Close(); _ = authzCli.Close() })
+
+	sessStore := redis.NewSessionStore(sessCli)
+	authzCache := redis.NewAuthZCache(authzCli)
+	opaqueMgr := security.NewOpaqueTokenManager("v1", "test-pepper-secret", "")
+
+	authZRepo := &routeMemAuthZRepo{
+		states: map[string]*domain.MemberAuthZState{
+			"ten-1:usr-cust": {
+				MembershipID: "mem-cust", TenantID: "ten-1", UserID: "usr-cust",
+				MemberVersion: 1, TenantVersion: 1, TenantStatus: "active", MembershipStatus: "active",
+				Permissions: []string{"ciam:profile:read"},
+			},
+			"ten-1:usr-reviewer": {
+				MembershipID: "mem-rev", TenantID: "ten-1", UserID: "usr-reviewer",
+				MemberVersion: 1, TenantVersion: 1, TenantStatus: "active", MembershipStatus: "active",
+				Permissions: []string{"iga:review:certify"},
+			},
+			"ten-1:usr-support": {
+				MembershipID: "mem-sup", TenantID: "ten-1", UserID: "usr-support",
+				MemberVersion: 1, TenantVersion: 1, TenantStatus: "active", MembershipStatus: "active",
+				Permissions: []string{"support:recovery:initiate"},
+			},
+		},
+	}
+
+	authZEval := usecases.NewAuthZUsecase(authZRepo, sessStore, authzCache, nil)
+	revUC := usecases.NewAccessReviewUsecase(&routeMemAccessReviewRepo{}, nil, authZRepo, nil, nil, nil, nil)
+	recUC := usecases.NewSupportRecoveryUsecase(&routeMemSupportRecRepo{}, nil, nil, authZRepo, nil, sessStore, nil, nil, nil)
+
+	app := fiber.New(fiber.Config{Immutable: true})
+	RegisterHandlers(app, HandlerContainer{
+		AccessReviewHandler:    handlers.NewAccessReviewHandler(revUC),
+		SupportRecoveryHandler: handlers.NewSupportRecoveryHandler(recUC),
+		SessionStore:           sessStore,
+		OpaqueMgr:              opaqueMgr,
+		AuthZEvaluator:         authZEval,
+	})
+
+	tokCust := issueRouteTestToken(t, opaqueMgr, sessStore, "usr-cust", "ten-1", false)
+	tokReviewer := issueRouteTestToken(t, opaqueMgr, sessStore, "usr-reviewer", "ten-1", false)
+	tokSupport := issueRouteTestToken(t, opaqueMgr, sessStore, "usr-support", "ten-1", false)
+
+	if st, _ := doRouteReq(t, app, http.MethodGet, "/api/v1/access-reviews", tokCust, nil); st != http.StatusForbidden {
+		t.Fatalf("expected 403 for customer on GET /access-reviews, got %d", st)
+	}
+	if st, _ := doRouteReq(t, app, http.MethodGet, "/api/v1/support/recovery-requests", tokCust, nil); st != http.StatusForbidden {
+		t.Fatalf("expected 403 for customer on GET /support/recovery-requests, got %d", st)
+	}
+	if st, _ := doRouteReq(t, app, http.MethodGet, "/api/v1/access-reviews", tokSupport, nil); st != http.StatusForbidden {
+		t.Fatalf("expected 403 for support user on GET /access-reviews, got %d", st)
+	}
+	if st, _ := doRouteReq(t, app, http.MethodGet, "/api/v1/support/recovery-requests", tokReviewer, nil); st != http.StatusForbidden {
+		t.Fatalf("expected 403 for reviewer on GET /support/recovery-requests, got %d", st)
+	}
+	if st, _ := doRouteReq(t, app, http.MethodGet, "/api/v1/access-reviews", tokReviewer, nil); st != http.StatusOK {
+		t.Fatalf("expected 200 for authorized reviewer on GET /access-reviews, got %d", st)
+	}
+	if st, _ := doRouteReq(t, app, http.MethodGet, "/api/v1/support/recovery-requests", tokSupport, nil); st != http.StatusOK {
+		t.Fatalf("expected 200 for authorized support maker on GET /support/recovery-requests, got %d", st)
+	}
+}

@@ -58,7 +58,10 @@ func (r *mysqlSoDRepository) Store(ctx context.Context, rule *domain.SoDRule) er
 		INSERT INTO sod_rules (id, tenant_id, rule_code, role_a_id, role_b_id, enforcement_mode, reason, is_active, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, rule.ID, rule.TenantID, rule.RuleCode, a, b, rule.EnforcementMode, rule.Reason, rule.IsActive, rule.CreatedAt.UTC())
-	return err
+	if err != nil {
+		return wrapDuplicateEntry(err, "SoD rule already exists for this role pair in tenant", "failed to store SoD rule")
+	}
+	return nil
 }
 
 func (r *mysqlSoDRepository) Update(ctx context.Context, rule *domain.SoDRule) error {

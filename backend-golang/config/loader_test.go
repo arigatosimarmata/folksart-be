@@ -292,3 +292,29 @@ func TestArthaPayBaseURLDisabledInProductionOrWhenExplicitlyEmpty(t *testing.T) 
 		t.Fatalf("expected explicit ARTHAPAY_BASE_URL preserved in production, got %q", cfgProdSet.ArthaPayBaseURL)
 	}
 }
+
+func TestTrustedProxiesCSVAndProxyHeaderConfig(t *testing.T) {
+	isolateLoggingConfig(t)
+	dir := t.TempDir()
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(previous) })
+
+	t.Setenv("TRUSTED_PROXIES", " 10.42.0.0/16 , , 127.0.0.1/32 ")
+	t.Setenv("PROXY_HEADER", "X-Real-IP")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0] != "10.42.0.0/16" || cfg.TrustedProxies[1] != "127.0.0.1/32" {
+		t.Fatalf("unexpected TrustedProxies: %+v", cfg.TrustedProxies)
+	}
+	if cfg.ProxyHeader != "X-Real-IP" {
+		t.Fatalf("expected ProxyHeader X-Real-IP, got %q", cfg.ProxyHeader)
+	}
+}

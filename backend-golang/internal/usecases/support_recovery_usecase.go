@@ -51,6 +51,18 @@ func (u *SupportRecoveryUsecase) List(ctx context.Context) ([]domain.SupportReco
 	if err != nil {
 		return nil, err
 	}
+	if u.authZRepo != nil {
+		state, authErr := u.authZRepo.LoadMemberAuthZStatePrimary(ctx, actor.TenantID, actor.UserID)
+		if authErr != nil {
+			return nil, fmt.Errorf("%w: %v", errs.ErrServiceUnavailable, authErr)
+		}
+		if state == nil || state.TenantStatus != "active" || state.MembershipStatus != "active" {
+			return nil, errs.ErrForbidden
+		}
+		if !hasAnyPerm(toPermSet(state.Permissions), "support:recovery:initiate", "support:recovery:approve") {
+			return nil, fmt.Errorf("%w: missing required permission support:recovery:initiate or support:recovery:approve", errs.ErrForbidden)
+		}
+	}
 	return u.recRepo.ListInTenant(ctx, actor.TenantID)
 }
 

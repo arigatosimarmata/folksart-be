@@ -550,6 +550,13 @@ func (u *arUsecase) authorizeDecisionInTx(
 		return nil, nil, nil, "", false, err
 	}
 	if req == nil {
+		if u.authZRepo != nil {
+			if _, permSet, authErr := lockAuthoritativeActorStateInTx(txCtx, u.authZRepo, actor, ""); authErr != nil {
+				return nil, nil, nil, "", false, authErr
+			} else if !hasAnyPerm(permSet, "iga:request:approve_l1", "iga:request:approve_l2") {
+				return nil, nil, nil, "", false, fmt.Errorf("%w: missing required approval permission", errs.ErrForbidden)
+			}
+		}
 		return nil, nil, nil, "", false, errs.ErrNotFound
 	}
 	if actor.UserID == req.UserID {

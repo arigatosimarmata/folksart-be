@@ -3,14 +3,12 @@ package repositories
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"log"
 	"strings"
 
 	"folksart-be/backend-golang/errs"
 	"folksart-be/backend-golang/internal/domain"
-	mysqldriver "github.com/go-sql-driver/mysql"
 )
 
 const (
@@ -71,11 +69,7 @@ func (r *mysqlNotificationRepository) StoreRule(ctx context.Context, rule *domai
 		fallback, template, rule.IsActive, rule.CreatedAt.UTC(),
 	)
 	if err != nil {
-		var me *mysqldriver.MySQLError
-		if errors.As(err, &me) && me.Number == 1062 {
-			return fmt.Errorf("%w: notification rule for event already exists in tenant", errs.ErrConflict)
-		}
-		return fmt.Errorf("failed to store notification rule: %w", err)
+		return wrapDuplicateEntry(err, "notification rule for event already exists in tenant", "failed to store notification rule")
 	}
 	return nil
 }

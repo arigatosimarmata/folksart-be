@@ -32,7 +32,10 @@ func (r *mysqlTenantRepository) CreateTenant(ctx context.Context, t *domain.Tena
 		INSERT INTO tenants (id, slug, name, status, data_region, tenant_authz_version, security_policy)
 		VALUES (?, ?, ?, ?, ?, 1, ?)
 	`, t.ID, t.Slug, t.Name, t.Status, region, policy)
-	return err
+	if err != nil {
+		return wrapDuplicateEntry(err, "tenant slug already exists", "failed to create tenant")
+	}
+	return nil
 }
 
 func (r *mysqlTenantRepository) GetTenantByID(ctx context.Context, id string) (*domain.Tenant, error) {

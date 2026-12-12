@@ -85,27 +85,33 @@ func OpaqueAuth(store domain.SessionStore, opaqueMgr *security.OpaqueTokenManage
 
 // RequirePermission enforces multi-tenant RBAC + tenant-isolation checks (SEC-04).
 func RequirePermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handler {
-	return requirePermission(evaluator, perm, true, false)
+	return requirePermission(evaluator, []string{perm}, true, false)
+}
+
+// RequireAnyPermission enforces multi-tenant RBAC + tenant-isolation checks, allowing access
+// when the caller holds at least one of the listed permissions.
+func RequireAnyPermission(evaluator domain.AuthZEvaluator, perms ...string) fiber.Handler {
+	return requirePermission(evaluator, perms, true, false)
 }
 
 // RequirePlatformPermission checks the permission within the caller's own tenant but does not
 // force :tid to equal the caller's tenant (for platform super-admin operations across tenants).
 func RequirePlatformPermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handler {
-	return requirePermission(evaluator, perm, false, false)
+	return requirePermission(evaluator, []string{perm}, false, false)
 }
 
 // RequireSensitivePermission bypasses distributed cache and checks MySQL Primary authoritatively,
 // stamping confirmed versions onto ActorContext and failing closed (503) if Primary is unavailable.
 func RequireSensitivePermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handler {
-	return requirePermission(evaluator, perm, true, true)
+	return requirePermission(evaluator, []string{perm}, true, true)
 }
 
 // RequireSensitivePlatformPermission enforces authoritative MySQL Primary checks without :tid equality.
 func RequireSensitivePlatformPermission(evaluator domain.AuthZEvaluator, perm string) fiber.Handler {
-	return requirePermission(evaluator, perm, false, true)
+	return requirePermission(evaluator, []string{perm}, false, true)
 }
 
-func requirePermission(evaluator domain.AuthZEvaluator, perm string, enforceTenantParam, authoritative bool) fiber.Handler {
+func requirePermission(evaluator domain.AuthZEvaluator, perms []string, enforceTenantParam, authoritative bool) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		actor, ok := ctxutil.GetActor(c.UserContext())
 		if !ok || actor.UserID == "" {
@@ -119,40 +125,42 @@ func requirePermission(evaluator domain.AuthZEvaluator, perm string, enforceTena
 			return httputil.WriteErrorResponse(c, errs.ErrForbidden)
 		}
 
-		if evaluator == nil {
+		if evaluator == nil || len(perms) == 0 {
 			return httputil.WriteErrorResponse(c, errs.ErrForbidden)
 		}
-		req := domain.AuthZRequest{
-			TenantID:      actor.TenantID,
-			UserID:        actor.UserID,
-			ActorType:     actor.ActorType,
-			Action:        perm,
-			Authoritative: authoritative,
-		}
-		var allowed bool
-		var err error
-		if authoritative {
-			if authEval, ok := evaluator.(domain.AuthoritativeAuthZEvaluator); ok {
-				var tVer, mVer int64
-				allowed, tVer, mVer, err = authEval.CheckPermissionAuthoritative(c.UserContext(), req)
-				if err == nil && allowed {
-					actor.AuthZTenantVersion = tVer
-					actor.AuthZMemberVersion = mVer
-					c.SetUserContext(ctxutil.WithActor(c.UserContext(), actor))
+		for _, perm := range perms {
+			req := domain.AuthZRequest{
+				TenantID:      actor.TenantID,
+				UserID:        actor.UserID,
+				ActorType:     actor.ActorType,
+				Action:        perm,
+				Authoritative: authoritative,
+			}
+			var allowed bool
+			var err error
+			if authoritative {
+				if authEval, ok := evaluator.(domain.AuthoritativeAuthZEvaluator); ok {
+					var tVer, mVer int64
+					allowed, tVer, mVer, err = authEval.CheckPermissionAuthoritative(c.UserContext(), req)
+					if err == nil && allowed {
+						actor.AuthZTenantVersion = tVer
+						actor.AuthZMemberVersion = mVer
+						c.SetUserContext(ctxutil.WithActor(c.UserContext(), actor))
+					}
+				} else {
+					allowed, err = evaluator.CheckPermission(c.UserContext(), req)
 				}
 			} else {
 				allowed, err = evaluator.CheckPermission(c.UserContext(), req)
 			}
-		} else {
-			allowed, err = evaluator.CheckPermission(c.UserContext(), req)
+			if err != nil {
+				return httputil.WriteErrorResponse(c, err)
+			}
+			if allowed {
+				return c.Next()
+			}
 		}
-		if err != nil {
-			return httputil.WriteErrorResponse(c, err)
-		}
-		if !allowed {
-			return httputil.WriteErrorResponse(c, errs.ErrForbidden)
-		}
-		return c.Next()
+		return httputil.WriteErrorResponse(c, errs.ErrForbidden)
 	}
 }
 

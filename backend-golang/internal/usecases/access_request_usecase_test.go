@@ -309,3 +309,40 @@ func TestAccessRequestPrivilegedRequiresL2AndStepUpMFA(t *testing.T) {
 		t.Fatalf("expected privileged reject to succeed with fresh Step-Up MFA, got %+v err=%v", rej, err)
 	}
 }
+
+func TestAccessRequestDecisionRejectsUnprivilegedBeforeNotFoundOracle(t *testing.T) {
+	uc, arRepo, _, authZRepo, _ := setupARTestHarness(t)
+	authZRepo.states["ten-1:usr-cust"] = &domain.MemberAuthZState{
+		MembershipID: "mem-cust", TenantID: "ten-1", UserID: "usr-cust",
+		TenantStatus: "active", MembershipStatus: "active",
+		Permissions: []string{"ciam:profile:read"},
+	}
+	custCtx := ctxutil.WithActor(context.Background(), ctxutil.ActorContext{TenantID: "ten-1", UserID: "usr-cust"})
+	mgrCtx := ctxutil.WithActor(context.Background(), ctxutil.ActorContext{TenantID: "ten-1", UserID: "usr-mgr"})
+
+	if _, err := uc.ApproveRequest(custCtx, "00000000-0000-0000-0000-000000000000", "oracle-app-1", "probe"); !errors.Is(err, errs.ErrForbidden) {
+		t.Fatalf("expected 403 ErrForbidden for customer probing missing request via approve, got %v", err)
+	}
+	if _, err := uc.RejectRequest(custCtx, "00000000-0000-0000-0000-000000000000", "oracle-rej-1", "probe"); !errors.Is(err, errs.ErrForbidden) {
+		t.Fatalf("expected 403 ErrForbidden for customer probing missing request via reject, got %v", err)
+	}
+	if _, err := uc.ApproveRequest(mgrCtx, "00000000-0000-0000-0000-000000000000", "mgr-missing-1", "missing"); !errors.Is(err, errs.ErrNotFound) {
+		t.Fatalf("expected 404 ErrNotFound for real approver on missing request, got %v", err)
+	}
+
+	// Delegated approver without global approve_l1/l2 still succeeds on a request delegated to them.
+	delReq := &domain.AccessRequest{
+		ID: "ar-delegated-1", TenantID: "ten-1", UserID: "usr-req", RequesterMembershipID: "mem-req",
+		RoleID: "role-std", Reason: "Delegated approval check", DurationHours: 2, Status: "pending",
+		CurrentStep: stepL1Manager, DelegateApproverID: ptrStr("usr-cust"),
+	}
+	if err := arRepo.Store(context.Background(), delReq); err != nil {
+		t.Fatal(err)
+	}
+	approved, err := uc.ApproveRequest(custCtx, delReq.ID, "del-app-ok", "delegated ok")
+	if err != nil || approved.Status != statusApproved {
+		t.Fatalf("expected delegated approver to succeed on delegated request, got %+v err=%v", approved, err)
+	}
+}
+
+func ptrStr(s string) *string { return &s }

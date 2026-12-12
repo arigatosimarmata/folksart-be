@@ -45,6 +45,18 @@ func (u *AccessReviewUsecase) List(ctx context.Context) ([]domain.AccessReview, 
 	if err != nil {
 		return nil, err
 	}
+	if u.authZRepo != nil {
+		state, authErr := u.authZRepo.LoadMemberAuthZStatePrimary(ctx, actor.TenantID, actor.UserID)
+		if authErr != nil {
+			return nil, fmt.Errorf("%w: %v", errs.ErrServiceUnavailable, authErr)
+		}
+		if state == nil || state.TenantStatus != "active" || state.MembershipStatus != "active" {
+			return nil, errs.ErrForbidden
+		}
+		if !hasAnyPerm(toPermSet(state.Permissions), "iga:review:manage", "iga:review:certify") {
+			return nil, fmt.Errorf("%w: missing required permission iga:review:manage or iga:review:certify", errs.ErrForbidden)
+		}
+	}
 	return u.reviewRepo.ListInTenant(ctx, actor.TenantID)
 }
 

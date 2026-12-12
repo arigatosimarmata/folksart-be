@@ -343,7 +343,7 @@ func (r *mysqlUserRepository) Store(ctx context.Context, u *domain.IAMUser) erro
 		u.FailedAttempts, u.LockedUntil, u.CoolingOffUntil, u.CreatedAt.UTC(),
 	)
 	if err != nil {
-		return fmt.Errorf("failed to store user: %w", err)
+		return wrapDuplicateEntry(err, "user with identical email, phone, or username already exists", "failed to store user")
 	}
 	return nil
 }

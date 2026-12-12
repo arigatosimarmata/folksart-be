@@ -51,6 +51,19 @@ func (r *mysqlIdempotencyRepository) Acquire(
 		rec.ResponseCode = int(respCode.Int64)
 	}
 	rec.ResponseBody = respBody.String
+	if rec.Status == "IN_PROGRESS" && !rec.LockedUntil.After(now) {
+		upd, err := exec.ExecContext(ctx, `
+			UPDATE idempotency_keys
+			SET request_hash = ?, locked_until = ?
+			WHERE scope = ? AND idem_key = ? AND status = 'IN_PROGRESS' AND locked_until <= ?
+		`, requestHash, lockedUntil, scope, idemKey, now)
+		if err != nil {
+			return nil, false, err
+		}
+		if rows, _ := upd.RowsAffected(); rows == 1 {
+			return nil, true, nil
+		}
+	}
 	return &rec, false, nil
 }
 
@@ -60,5 +73,13 @@ func (r *mysqlIdempotencyRepository) Complete(ctx context.Context, scope, idemKe
 		SET status = 'COMPLETED', response_code = ?, response_body = ?
 		WHERE scope = ? AND idem_key = ?
 	`, responseCode, responseBody, scope, idemKey)
+	return err
+}
+
+func (r *mysqlIdempotencyRepository) Release(ctx context.Context, scope, idemKey string) error {
+	_, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `
+		DELETE FROM idempotency_keys
+		WHERE scope = ? AND idem_key = ? AND status = 'IN_PROGRESS'
+	`, scope, idemKey)
 	return err
 }

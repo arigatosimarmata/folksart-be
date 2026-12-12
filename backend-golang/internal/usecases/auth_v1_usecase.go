@@ -53,6 +53,7 @@ func NewAuthV1Usecase(deps AuthV1Deps) domain.AuthV1Usecase {
 type pendingRegPayload struct {
 	Name         string `json:"name"`
 	Email        string `json:"email"`
+	Phone        string `json:"phone,omitempty"`
 	PasswordHash string `json:"password_hash"`
 	TOSVersion   string `json:"tos_version"`
 	IPAddress    string `json:"ip_address"`
@@ -132,6 +133,10 @@ func (u *authV1Usecase) Register(ctx context.Context, in domain.RegisterRequestI
 	if (channel != "" && channel != "email") || !isEmailContact(contact) {
 		return fmt.Errorf("%w: registration requires verification of a valid email address", errs.ErrValidation)
 	}
+	phone := strings.TrimSpace(in.Phone)
+	if phone != "" && !e164Contact.MatchString(phone) {
+		return fmt.Errorf("%w: phone must be in E.164 format", errs.ErrValidation)
+	}
 	tenant, err := u.resolveTenant(ctx, in.TenantSlug)
 	if err != nil {
 		return err
@@ -151,6 +156,15 @@ func (u *authV1Usecase) Register(ctx context.Context, in domain.RegisterRequestI
 	if existing != nil {
 		return nil
 	}
+	if phone != "" {
+		existingPhone, err := u.d.UserRepo.GetByPhoneBlindIdx(ctx, security.BlindIndex(u.d.BlindIndexKey, phone))
+		if err != nil {
+			return err
+		}
+		if existingPhone != nil {
+			return nil
+		}
+	}
 
 	pwdHash, err := u.d.Hasher.Hash(ctx, in.Password)
 	if err != nil {
@@ -163,6 +177,7 @@ func (u *authV1Usecase) Register(ctx context.Context, in domain.RegisterRequestI
 	rawPayload, _ := json.Marshal(pendingRegPayload{
 		Name:         strings.TrimSpace(in.Name),
 		Email:        contact,
+		Phone:        phone,
 		PasswordHash: pwdHash,
 		TOSVersion:   nonEmpty(in.TOSVersion, "2026-12"),
 		IPAddress:    in.IPAddress,
@@ -288,6 +303,14 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 	if err != nil {
 		return nil, err
 	}
+	var phoneBlind, phoneEnc string
+	if payload.Phone != "" {
+		phoneBlind = security.BlindIndex(u.d.BlindIndexKey, payload.Phone)
+		phoneEnc, err = security.EncryptPII(userDEK, payload.Phone)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	rawAccess, accessHash, err := u.d.OpaqueMgr.GenerateAccessToken()
 	if err != nil {
@@ -313,6 +336,9 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 		Email:           payload.Email,
 		EmailBlindIdx:   emailBlind,
 		EmailEnc:        emailEnc,
+		Phone:           payload.Phone,
+		PhoneBlindIdx:   phoneBlind,
+		PhoneEnc:        phoneEnc,
 		PasswordHash:    payload.PasswordHash,
 		UserType:        "customer",
 		Status:          "Active",
@@ -369,6 +395,15 @@ func (u *authV1Usecase) VerifyRegistration(ctx context.Context, in domain.Verify
 		}
 		if dup != nil {
 			return fmt.Errorf("%w: account already verified", errs.ErrConflict)
+		}
+		if phoneBlind != "" {
+			dupPhone, err := u.d.UserRepo.GetByPhoneBlindIdx(txCtx, phoneBlind)
+			if err != nil {
+				return err
+			}
+			if dupPhone != nil {
+				return fmt.Errorf("%w: phone already registered", errs.ErrConflict)
+			}
 		}
 
 		if err := u.d.CredRepo.MarkPendingRegistrationVerified(txCtx, reg.ID); err != nil {

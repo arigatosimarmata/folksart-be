@@ -531,14 +531,20 @@ func TestPhase3SoDJITDelegationAccessReviewAndSupportRecovery(t *testing.T) {
 		t.Fatalf("expected 1 expired JIT grant revoked, got %d err=%v", expiredCount, err)
 	}
 
-	// 2. Access Reviews: campaign -> self-certify blocked -> revoke completes campaign & bumps epoch
+	// 2. Access Reviews: customer denied List (SEC-01), manager allowed List, campaign -> self-certify blocked -> revoke completes campaign & bumps epoch
 	revRepo := &memAccessReviewRepoP3{reviews: map[string]*domain.AccessReview{}}
 	revUC := NewAccessReviewUsecase(revRepo, roleRepo, authZRepo, &memIdemRepo{}, &mockAuditRepo{}, epochPub, &mockUnitOfWork{})
+	targetCtx := ctxutil.WithActor(context.Background(), ctxutil.ActorContext{TenantID: "ten-1", UserID: "usr-target"})
+	if _, err := revUC.List(targetCtx); !errors.Is(err, errs.ErrForbidden) {
+		t.Fatalf("expected 403 for unprivileged user listing access reviews, got %v", err)
+	}
 	camp, err := revUC.CreateCampaign(mgrCtx, "Q4 Access Review", 7)
 	if err != nil || len(camp.Items) != 1 {
 		t.Fatalf("expected campaign with 1 item, got %+v err=%v", camp, err)
 	}
-	targetCtx := ctxutil.WithActor(context.Background(), ctxutil.ActorContext{TenantID: "ten-1", UserID: "usr-target"})
+	if list, err := revUC.List(mgrCtx); err != nil || len(list) != 1 {
+		t.Fatalf("expected manager to list 1 access review, got %d err=%v", len(list), err)
+	}
 	if _, err := revUC.CertifyItem(targetCtx, camp.ID, "rev-item-1", "keep", "self-cert"); !errors.Is(err, errs.ErrSoDViolation) {
 		t.Fatalf("expected self-certification blocked with SoD error, got %v", err)
 	}
@@ -547,13 +553,19 @@ func TestPhase3SoDJITDelegationAccessReviewAndSupportRecovery(t *testing.T) {
 		t.Fatalf("expected completed access review campaign, got %+v err=%v", doneCamp, err)
 	}
 
-	// 3. Support Recovery Maker-Checker (SOD-01 + Step-Up MFA)
+	// 3. Support Recovery Maker-Checker (SEC-01 List guard + SOD-01 + Step-Up MFA)
 	recRepo := &memSupportRecRepoP3{reqs: map[string]*domain.SupportRecoveryRequest{}}
 	userRepo := &mockUserRepo{users: map[string]*domain.IAMUser{"usr-target": {ID: "usr-target", TenantID: "ten-1"}}}
 	recUC := NewSupportRecoveryUsecase(recRepo, userRepo, roleRepo, authZRepo, nil, sessStore, &memIdemRepo{}, &mockAuditRepo{}, &mockUnitOfWork{})
+	if _, err := recUC.List(targetCtx); !errors.Is(err, errs.ErrForbidden) {
+		t.Fatalf("expected 403 for unprivileged user listing support recovery requests, got %v", err)
+	}
 	recReq, err := recUC.Initiate(mgrCtx, "usr-target", "TICKET-42", "Lost phone MFA reset")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if list, err := recUC.List(delCtx); err != nil || len(list) != 1 {
+		t.Fatalf("expected checker to list 1 recovery request, got %d err=%v", len(list), err)
 	}
 	mgrFresh := ctxutil.WithActor(context.Background(), ctxutil.ActorContext{TenantID: "ten-1", UserID: "usr-mgr", MFAVerifiedAt: &freshMFA})
 	if _, err := recUC.Approve(mgrFresh, recReq.ID, "maker-same"); !errors.Is(err, errs.ErrSoDViolation) {

@@ -107,7 +107,7 @@ func (r *mysqlPolicyRepository) Store(ctx context.Context, p *domain.Policy) err
 		p.TenantID, p.CreatedAt,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to store policy: %w", err)
+		return wrapDuplicateEntry(err, "policy name already exists in tenant", "failed to store policy")
 	}
 	return nil
 }
@@ -126,7 +126,7 @@ func (r *mysqlPolicyRepository) Update(ctx context.Context, p *domain.Policy) er
 			p.ActionPattern, p.CELExpression, mode, p.Priority, p.IsActive,
 			p.ID, p.TenantID,
 		); err != nil {
-			return fmt.Errorf("failed to update policy: %w", err)
+			return wrapDuplicateEntry(err, "policy name already exists in tenant", "failed to update policy")
 		}
 		return nil
 	}
@@ -136,7 +136,7 @@ func (r *mysqlPolicyRepository) Update(ctx context.Context, p *domain.Policy) er
 		p.ActionPattern, p.CELExpression, mode, p.Priority, p.IsActive,
 		p.TenantID, p.ID,
 	); err != nil {
-		return fmt.Errorf("failed to update policy: %w", err)
+		return wrapDuplicateEntry(err, "policy name already exists in tenant", "failed to update policy")
 	}
 	return nil
 }

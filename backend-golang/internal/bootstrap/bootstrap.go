@@ -281,16 +281,7 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 	})
 
 	// Hardened Fiber v2 Configuration (Runtime Resilience Spec Bab 1)
-	app := fiber.New(fiber.Config{
-		Immutable:             true,
-		ReadTimeout:           5 * time.Second,
-		WriteTimeout:          10 * time.Second,
-		IdleTimeout:           60 * time.Second,
-		DisableStartupMessage: false,
-		BodyLimit:             12 * 1024 * 1024,
-		AppName:               "FolksArt IAM Governance API",
-		ErrorHandler:          httputil.NewFiberErrorHandler(appLogger),
-	})
+	app := fiber.New(BuildFiberConfig(cfg, appLogger))
 
 	// Strict 7-step Middleware Chain Order
 	app.Use(middleware.RequestID())
@@ -337,6 +328,7 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 		EnableLegacyRoutes:     strings.EqualFold(cfg.Environment, "development"),
 		SessionStore:           sessionStore,
 		RateLimiter:            sessionStore,
+		IdemRepo:               idemRepo,
 		OpaqueMgr:              opaqueMgr,
 		AuthZEvaluator:         authZUsecase,
 	})
@@ -558,4 +550,32 @@ func (a *Application) Shutdown() {
 		a.logger.Error("resource close errors during shutdown", zap.Error(closeErr))
 	}
 	// Step 7: Logger Sync/Close is handled by cmd/logging.go defer after Application returns.
+}
+
+// BuildFiberConfig builds the hardened Fiber v2 configuration, enabling trusted proxy
+// X-Forwarded-For extraction only when TRUSTED_PROXIES is configured (SEC-02).
+func BuildFiberConfig(cfg config.Config, appLogger *logger.Logger) fiber.Config {
+	fcfg := fiber.Config{
+		Immutable:             true,
+		ReadTimeout:           5 * time.Second,
+		WriteTimeout:          10 * time.Second,
+		IdleTimeout:           60 * time.Second,
+		DisableStartupMessage: false,
+		BodyLimit:             12 * 1024 * 1024,
+		AppName:               "FolksArt IAM Governance API",
+		EnableIPValidation:    true,
+	}
+	if appLogger != nil {
+		fcfg.ErrorHandler = httputil.NewFiberErrorHandler(appLogger)
+	}
+	if len(cfg.TrustedProxies) > 0 {
+		proxyHeader := strings.TrimSpace(cfg.ProxyHeader)
+		if proxyHeader == "" {
+			proxyHeader = fiber.HeaderXForwardedFor
+		}
+		fcfg.EnableTrustedProxyCheck = true
+		fcfg.TrustedProxies = append([]string(nil), cfg.TrustedProxies...)
+		fcfg.ProxyHeader = proxyHeader
+	}
+	return fcfg
 }

@@ -96,6 +96,8 @@ type Config struct {
 	AppName                string
 	Version                string
 	CORSAllowedOrigins     string
+	TrustedProxies         []string
+	ProxyHeader            string
 	ArthaPayBaseURL        string
 	ArthaPayWebhookSecret  string
 	InternalHealthSecret   string
@@ -190,6 +192,8 @@ func Load() (Config, error) {
 		AppName:               getEnv("APP_NAME", "iam-governance"),
 		Version:               getEnv("APP_VERSION", "v1.0.0"),
 		CORSAllowedOrigins:    getEnv("CORS_ALLOWED_ORIGINS", "*"),
+		TrustedProxies:        parseCSVEnv("TRUSTED_PROXIES"),
+		ProxyHeader:           strings.TrimSpace(getEnv("PROXY_HEADER", "X-Forwarded-For")),
 		ArthaPayBaseURL:       strings.TrimSpace(getEnvAllowEmpty("ARTHAPAY_BASE_URL", arthaPayDefault)),
 		ArthaPayWebhookSecret: getEnv("ARTHAPAY_WEBHOOK_SECRET", "dev-arthapay-webhook-hmac-secret"),
 		InternalHealthSecret:  getEnv("INTERNAL_HEALTH_SECRET", "dev-internal-health-secret"),
@@ -425,6 +429,24 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
+}
+
+func parseCSVEnv(key string) []string {
+	raw := strings.TrimSpace(getEnv(key, ""))
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func getEnvAllowEmpty(key, defaultValue string) string {

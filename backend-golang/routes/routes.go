@@ -38,11 +38,13 @@ type HandlerContainer struct {
 	EnableLegacyRoutes bool
 	SessionStore       domain.SessionStore
 	RateLimiter        domain.RateLimiter
+	IdemRepo           domain.IdempotencyRepository
 	OpaqueMgr          *security.OpaqueTokenManager
 	AuthZEvaluator     domain.AuthZEvaluator
 }
 
 func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
+	idem := middleware.Idempotency(hc.IdemRepo, 30*time.Second)
 	// Root Kubernetes Probes & Prometheus Metrics
 	if hc.HealthHandler != nil {
 		app.Get("/health/live", hc.HealthHandler.Live)
@@ -165,7 +167,7 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 			tenants := api.Group("/tenants", strictAuth)
 			platform := middleware.RequireSensitivePlatformPermission(hc.AuthZEvaluator, "tenant:killswitch:execute")
 			tenantAdmin := middleware.RequireSensitivePermission(hc.AuthZEvaluator, "tenant:policy:manage")
-			tenants.Post("/", platform, hc.TenantHandler.Create)
+			tenants.Post("/", platform, idem, hc.TenantHandler.Create)
 			tenants.Get("/", middleware.RequirePlatformPermission(hc.AuthZEvaluator, "tenant:killswitch:execute"), hc.TenantHandler.List)
 			tenants.Get("/:tid", middleware.RequirePermission(hc.AuthZEvaluator, "tenant:policy:manage"), hc.TenantHandler.Get)
 			tenants.Patch("/:tid", tenantAdmin, hc.TenantHandler.Update)
@@ -212,7 +214,7 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 			permAssign := middleware.RequireSensitivePermission(hc.AuthZEvaluator, "rbac:role:assign")
 			roles.Get("/", permRead, hc.RoleHandler.ListRoles)
 			roles.Get("/:id", permRead, hc.RoleHandler.GetRole)
-			roles.Post("/", permManage, hc.RoleHandler.CreateRole)
+			roles.Post("/", permManage, idem, hc.RoleHandler.CreateRole)
 			roles.Patch("/:id", permManage, hc.RoleHandler.UpdateRole)
 			roles.Delete("/:id", permManage, hc.RoleHandler.DeleteRole)
 			roles.Post("/assign/:id", permAssign, hc.RoleHandler.AssignUserRole)
@@ -220,7 +222,7 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 		} else {
 			roles.Get("/", hc.RoleHandler.ListRoles)
 			roles.Get("/:id", hc.RoleHandler.GetRole)
-			roles.Post("/", hc.RoleHandler.CreateRole)
+			roles.Post("/", idem, hc.RoleHandler.CreateRole)
 			roles.Patch("/:id", hc.RoleHandler.UpdateRole)
 			roles.Delete("/:id", hc.RoleHandler.DeleteRole)
 			roles.Post("/assign/:id", hc.RoleHandler.AssignUserRole)
@@ -234,14 +236,14 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 			polRead := middleware.RequirePermission(hc.AuthZEvaluator, "authz:policy:read")
 			polManage := middleware.RequireSensitivePermission(hc.AuthZEvaluator, "authz:policy:manage")
 			policies.Get("/", polRead, hc.PolicyHandler.List)
-			policies.Post("/", polManage, hc.PolicyHandler.Create)
+			policies.Post("/", polManage, idem, hc.PolicyHandler.Create)
 			policies.Patch("/:id", polManage, hc.PolicyHandler.Update)
 			policies.Delete("/:id", polManage, hc.PolicyHandler.Delete)
 			policies.Post("/evaluate", polRead, hc.PolicyHandler.Evaluate)
 			policies.Post("/:id/validate", polRead, hc.PolicyHandler.Validate)
 		} else {
 			policies.Get("/", hc.PolicyHandler.List)
-			policies.Post("/", hc.PolicyHandler.Create)
+			policies.Post("/", idem, hc.PolicyHandler.Create)
 			policies.Patch("/:id", hc.PolicyHandler.Update)
 			policies.Delete("/:id", hc.PolicyHandler.Delete)
 			policies.Post("/evaluate", hc.PolicyHandler.Evaluate)
@@ -274,11 +276,13 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 				middleware.RedisRateLimit(hc.RateLimiter, "account_close", 5, 15*time.Minute, true, middleware.ActorOrIPKey),
 				middleware.DenyDuringCoolingOff(),
 				middleware.RequireStepUpMFA(5*time.Minute),
+				idem,
 				hc.AccountHandler.CloseAccount)
 		} else {
 			acct.Post("/close",
 				middleware.DenyDuringCoolingOff(),
 				middleware.RequireStepUpMFA(5*time.Minute),
+				idem,
 				hc.AccountHandler.CloseAccount)
 		}
 	}
@@ -304,12 +308,12 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 			sodRead := middleware.RequirePermission(hc.AuthZEvaluator, "rbac:role:read")
 			sodManage := middleware.RequireSensitivePermission(hc.AuthZEvaluator, "rbac:sod:manage")
 			sod.Get("/", sodRead, hc.SoDHandler.List)
-			sod.Post("/", sodManage, hc.SoDHandler.Create)
+			sod.Post("/", sodManage, idem, hc.SoDHandler.Create)
 			sod.Patch("/:id", sodManage, hc.SoDHandler.Update)
 			sod.Delete("/:id", sodManage, hc.SoDHandler.Delete)
 		} else {
 			sod.Get("/", hc.SoDHandler.List)
-			sod.Post("/", hc.SoDHandler.Create)
+			sod.Post("/", idem, hc.SoDHandler.Create)
 			sod.Patch("/:id", hc.SoDHandler.Update)
 			sod.Delete("/:id", hc.SoDHandler.Delete)
 		}
@@ -318,14 +322,15 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 	if hc.AccessReviewHandler != nil {
 		reviews := protected.Group("/access-reviews")
 		if hc.AuthZEvaluator != nil {
+			revList := middleware.RequireAnyPermission(hc.AuthZEvaluator, "iga:review:manage", "iga:review:certify")
 			revManage := middleware.RequireSensitivePermission(hc.AuthZEvaluator, "iga:review:manage")
 			revCertify := middleware.RequireSensitivePermission(hc.AuthZEvaluator, "iga:review:certify")
-			reviews.Get("/", hc.AccessReviewHandler.List)
-			reviews.Post("/", revManage, hc.AccessReviewHandler.Create)
+			reviews.Get("/", revList, hc.AccessReviewHandler.List)
+			reviews.Post("/", revManage, idem, hc.AccessReviewHandler.Create)
 			reviews.Post("/:id/certify", revCertify, hc.AccessReviewHandler.Certify)
 		} else {
 			reviews.Get("/", hc.AccessReviewHandler.List)
-			reviews.Post("/", hc.AccessReviewHandler.Create)
+			reviews.Post("/", idem, hc.AccessReviewHandler.Create)
 			reviews.Post("/:id/certify", hc.AccessReviewHandler.Certify)
 		}
 	}
@@ -333,10 +338,11 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 	if hc.SupportRecoveryHandler != nil {
 		sup := protected.Group("/support/recovery-requests")
 		if hc.AuthZEvaluator != nil {
+			supList := middleware.RequireAnyPermission(hc.AuthZEvaluator, "support:recovery:initiate", "support:recovery:approve")
 			supInit := middleware.RequireSensitivePermission(hc.AuthZEvaluator, "support:recovery:initiate")
 			supApprove := middleware.RequireSensitivePermission(hc.AuthZEvaluator, "support:recovery:approve")
-			sup.Get("/", hc.SupportRecoveryHandler.List)
-			sup.Post("/", supInit, hc.SupportRecoveryHandler.Initiate)
+			sup.Get("/", supList, hc.SupportRecoveryHandler.List)
+			sup.Post("/", supInit, idem, hc.SupportRecoveryHandler.Initiate)
 			if hc.RateLimiter != nil {
 				supLim := middleware.RedisRateLimit(hc.RateLimiter, "support_recovery", 5, time.Minute, true, middleware.ActorOrIPKey)
 				sup.Post("/:id/approve", supApprove, supLim, middleware.RequireStepUpMFA(5*time.Minute), hc.SupportRecoveryHandler.Approve)
@@ -346,7 +352,7 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 			sup.Post("/:id/reject", supApprove, hc.SupportRecoveryHandler.Reject)
 		} else {
 			sup.Get("/", hc.SupportRecoveryHandler.List)
-			sup.Post("/", hc.SupportRecoveryHandler.Initiate)
+			sup.Post("/", idem, hc.SupportRecoveryHandler.Initiate)
 			sup.Post("/:id/approve", middleware.RequireStepUpMFA(5*time.Minute), hc.SupportRecoveryHandler.Approve)
 			sup.Post("/:id/reject", hc.SupportRecoveryHandler.Reject)
 		}
@@ -368,13 +374,13 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 			memberManage := middleware.RequireSensitivePermission(hc.AuthZEvaluator, "iam:member:manage")
 			users.Get("/", memberRead, hc.UserHandler.ListUsers)
 			users.Get("/:id", memberRead, hc.UserHandler.GetUser)
-			users.Post("/", memberManage, hc.UserHandler.EnrollUser)
+			users.Post("/", memberManage, idem, hc.UserHandler.EnrollUser)
 			users.Patch("/:id", memberManage, hc.UserHandler.UpdateUser)
 			users.Delete("/:id", memberManage, hc.UserHandler.DeleteUser)
 		} else {
 			users.Get("/", hc.UserHandler.ListUsers)
 			users.Get("/:id", hc.UserHandler.GetUser)
-			users.Post("/", hc.UserHandler.EnrollUser)
+			users.Post("/", idem, hc.UserHandler.EnrollUser)
 			users.Patch("/:id", hc.UserHandler.UpdateUser)
 			users.Delete("/:id", hc.UserHandler.DeleteUser)
 		}

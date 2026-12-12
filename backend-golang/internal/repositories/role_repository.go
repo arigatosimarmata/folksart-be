@@ -169,7 +169,7 @@ func (r *mysqlRoleRepository) Store(ctx context.Context, role *domain.Role) erro
 	executor := getTxOrDB(ctx, r.db)
 	_, err := executor.ExecContext(ctx, query, role.ID, role.Name, role.DisplayName, role.Description, role.IsPrivileged, role.IsSystem, role.TenantID, role.CreatedAt)
 	if err != nil {
-		return fmt.Errorf("failed to store role: %w", err)
+		return wrapDuplicateEntry(err, "role name already exists in tenant", "failed to store role")
 	}
 	return nil
 }
