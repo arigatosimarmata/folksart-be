@@ -10,6 +10,7 @@ import (
 
 	"folksart-be/backend-golang/errs"
 	"folksart-be/backend-golang/internal/domain"
+	"folksart-be/backend-golang/internal/security"
 )
 
 func TestDuplicateKeyMapsToErrConflict_MySQL(t *testing.T) {
@@ -281,5 +282,90 @@ func TestIdempotencyRepositoryLifecycle_MySQL(t *testing.T) {
 	rec, acquired, err = repo.Acquire(ctx, scope, keyExpire, reqHash2, 5*time.Second)
 	if err != nil || !acquired || rec != nil {
 		t.Fatalf("reclaim expired Acquire = (%+v, %v, %v), want (nil, true, nil)", rec, acquired, err)
+	}
+}
+
+func TestKYCIdentityExtendedDocsAndQueue_MySQL(t *testing.T) {
+	db := openTestMySQL(t)
+	ctx := context.Background()
+
+	tenID := "87111111-1111-7111-8111-000000000001"
+	usrA := "87222222-2222-7222-8222-000000000001"
+	usrB := "87222222-2222-7222-8222-000000000002"
+	verID := "87333333-3333-7333-8333-000000000001"
+	docID := "87444444-4444-7444-8444-000000000001"
+
+	cleanup := func() {
+		_, _ = db.ExecContext(ctx, `DELETE FROM user_consents WHERE user_id IN (?, ?)`, usrA, usrB)
+		_, _ = db.ExecContext(ctx, `DELETE FROM kyc_verifications WHERE tenant_id = ?`, tenID)
+		_, _ = db.ExecContext(ctx, `DELETE FROM iam_users WHERE id IN (?, ?)`, usrA, usrB)
+		_, _ = db.ExecContext(ctx, `DELETE FROM tenants WHERE id = ?`, tenID)
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+
+	if err := NewTenantRepository(db).CreateTenant(ctx, &domain.Tenant{
+		ID: tenID, Slug: "rc3-kyc-tenant", Name: "RC3 KYC Tenant", Status: "active",
+	}); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+	userRepo := NewUserRepository(db)
+	now := time.Now().UTC()
+	for i, uid := range []string{usrA, usrB} {
+		idx := strings.Repeat(string(rune('d'+i)), 64)
+		if err := userRepo.Store(ctx, &domain.IAMUser{
+			ID: uid, DefaultTenantID: tenID, Name: "KYC User", Username: "kyc_u_" + uid[len(uid)-1:],
+			EmailBlindIdx: idx, EmailEnc: "enc", UserType: "customer", Status: "Active", KYCStatus: "Pending", CreatedAt: now,
+		}); err != nil {
+			t.Fatalf("seed user %s: %v", uid, err)
+		}
+	}
+
+	kycRepo := NewKYCRepository(db)
+	idRepo, ok := kycRepo.(domain.KYCIdentityAndQueueRepository)
+	if !ok {
+		t.Fatal("KYCRepository must implement KYCIdentityAndQueueRepository")
+	}
+
+	blindIdx := security.BlindIndex([]byte("test-blind-key-32-bytes-minimum!!"), "3171012345678901")
+	if err := kycRepo.StoreVerification(ctx, &domain.KYCVerification{
+		ID: verID, TenantID: tenID, UserID: usrA, Status: "Pending",
+		NIKBlindIdx: blindIdx, IdentityDataEnc: "enc-payload-v1", IdentityDEKKMSRef: "local-kms:v1:dek", SubmittedAt: now,
+	}); err != nil {
+		t.Fatalf("StoreVerification: %v", err)
+	}
+	if err := idRepo.UpsertVerificationIdentity(ctx, tenID, verID, blindIdx, "enc-payload-v2", "local-kms:v1:dek2"); err != nil {
+		t.Fatalf("UpsertVerificationIdentity: %v", err)
+	}
+
+	// Extended docType NPWP + consent type 'kyc'
+	if err := kycRepo.StoreDocument(ctx, &domain.KYCDocument{
+		ID: docID, VerificationID: verID, DocType: "NPWP", BucketStage: "quarantine",
+		S3Key: "quarantine/k", FileName: "npwp.pdf", MimeType: "application/pdf", FileSize: 123, SHA256Hash: strings.Repeat("a", 64), CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("StoreDocument NPWP: %v", err)
+	}
+	if err := NewCredentialRepository(db).RecordConsents(ctx, []domain.UserConsent{{
+		UserID: usrA, PolicyType: "kyc", PolicyVersion: "2026-12", IPAddress: "203.0.113.10", AcceptedAt: now,
+	}}); err != nil {
+		t.Fatalf("RecordConsents kyc: %v", err)
+	}
+
+	// Active NIK conflict check
+	dupOther, err := idRepo.ExistsActiveNIKForOtherUser(ctx, tenID, blindIdx, usrB)
+	if err != nil || !dupOther {
+		t.Fatalf("ExistsActiveNIKForOtherUser(usrB) = (%v, %v), want (true, nil)", dupOther, err)
+	}
+	dupSelf, err := idRepo.ExistsActiveNIKForOtherUser(ctx, tenID, blindIdx, usrA)
+	if err != nil || dupSelf {
+		t.Fatalf("ExistsActiveNIKForOtherUser(usrA) = (%v, %v), want (false, nil)", dupSelf, err)
+	}
+
+	items, total, err := idRepo.ListVerificationsByTenant(ctx, tenID, "Pending", 10, 0)
+	if err != nil || total != 1 || len(items) != 1 {
+		t.Fatalf("ListVerificationsByTenant = (len=%d, total=%d, err=%v)", len(items), total, err)
+	}
+	if items[0].IdentityDataEnc != "enc-payload-v2" || len(items[0].Documents) != 1 || items[0].Documents[0].DocType != "NPWP" {
+		t.Fatalf("unexpected verification record from MySQL: %+v", items[0])
 	}
 }

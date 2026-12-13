@@ -453,6 +453,14 @@ func (h *AuthV1Handler) VerifyContactChange(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Contact updated; 24h cooling-off period activated", nil, nil)
 }
 
+// MFAMethods godoc
+// @Summary List registered MFA methods
+// @Description Return TOTP, WebAuthn passkeys, and remaining recovery codes for the authenticated user
+// @Tags Auth & Sessions
+// @Produce json
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /auth/mfa/methods [get]
 func (h *AuthV1Handler) MFAMethods(c *fiber.Ctx) error {
 	if h.mfa2 == nil {
 		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
@@ -482,6 +490,14 @@ func (h *AuthV1Handler) MFAMethods(c *fiber.Ctx) error {
 	}, nil)
 }
 
+// GenerateRecoveryCodes godoc
+// @Summary Generate single-use MFA recovery codes
+// @Description Issue single-use recovery codes (requires Step-Up MFA < 5m and no active cooling-off)
+// @Tags Auth & Sessions
+// @Produce json
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /auth/mfa/recovery-codes [post]
 func (h *AuthV1Handler) GenerateRecoveryCodes(c *fiber.Ctx) error {
 	if h.mfa2 == nil {
 		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
@@ -500,6 +516,14 @@ func (h *AuthV1Handler) GenerateRecoveryCodes(c *fiber.Ctx) error {
 	}, nil)
 }
 
+// BeginWebAuthnRegister godoc
+// @Summary Begin WebAuthn passkey registration
+// @Description Start FIDO2/WebAuthn passkey registration challenge (requires Step-Up MFA)
+// @Tags Auth & Sessions
+// @Produce json
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /auth/mfa/webauthn/register/begin [post]
 func (h *AuthV1Handler) BeginWebAuthnRegister(c *fiber.Ctx) error {
 	if h.mfa2 == nil {
 		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
@@ -526,6 +550,16 @@ func (h *AuthV1Handler) BeginWebAuthnRegister(c *fiber.Ctx) error {
 	}, nil)
 }
 
+// FinishWebAuthnRegister godoc
+// @Summary Finish WebAuthn passkey registration
+// @Description Complete FIDO2/WebAuthn passkey registration using signed clientDataJSON & public key
+// @Tags Auth & Sessions
+// @Accept json
+// @Produce json
+// @Param request body dto.WebAuthnRegisterFinishRequest true "WebAuthn registration finish"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /auth/mfa/webauthn/register/finish [post]
 func (h *AuthV1Handler) FinishWebAuthnRegister(c *fiber.Ctx) error {
 	if h.mfa2 == nil {
 		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
@@ -556,6 +590,15 @@ func (h *AuthV1Handler) FinishWebAuthnRegister(c *fiber.Ctx) error {
 	}, nil)
 }
 
+// DeleteWebAuthn godoc
+// @Summary Remove registered WebAuthn passkey
+// @Description Delete a registered WebAuthn credential (requires Step-Up MFA)
+// @Tags Auth & Sessions
+// @Produce json
+// @Param id path string true "Passkey Method ID"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /auth/mfa/webauthn/{id} [delete]
 func (h *AuthV1Handler) DeleteWebAuthn(c *fiber.Ctx) error {
 	if h.mfa2 == nil {
 		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
@@ -570,6 +613,14 @@ func (h *AuthV1Handler) DeleteWebAuthn(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Passkey removed", nil, nil)
 }
 
+// BeginWebAuthnAuth godoc
+// @Summary Begin WebAuthn passkey assertion
+// @Description Generate FIDO2/WebAuthn assertion challenge for step-up authentication
+// @Tags Auth & Sessions
+// @Produce json
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /auth/mfa/webauthn/authenticate/begin [post]
 func (h *AuthV1Handler) BeginWebAuthnAuth(c *fiber.Ctx) error {
 	if h.mfa2 == nil {
 		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)
@@ -594,6 +645,16 @@ func (h *AuthV1Handler) BeginWebAuthnAuth(c *fiber.Ctx) error {
 	}, nil)
 }
 
+// FinishWebAuthnAuth godoc
+// @Summary Finish WebAuthn passkey assertion
+// @Description Verify WebAuthn assertion and refresh session MFA verification timestamp
+// @Tags Auth & Sessions
+// @Accept json
+// @Produce json
+// @Param request body dto.WebAuthnAssertFinishRequest true "WebAuthn assertion finish"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /auth/mfa/webauthn/authenticate/finish [post]
 func (h *AuthV1Handler) FinishWebAuthnAuth(c *fiber.Ctx) error {
 	if h.mfa2 == nil {
 		return httputil.WriteErrorResponse(c, errs.ErrServiceUnavailable)

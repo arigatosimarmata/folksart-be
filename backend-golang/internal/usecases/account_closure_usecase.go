@@ -64,12 +64,22 @@ func NewAccountClosureUsecase(
 	}
 }
 
+func (u *AccountClosureUsecase) isArthaPayConfigured() bool {
+	if u.arthaPay == nil {
+		return false
+	}
+	if cfgClient, ok := u.arthaPay.(interface{ IsConfigured() bool }); ok {
+		return cfgClient.IsConfigured()
+	}
+	return true
+}
+
 func (u *AccountClosureUsecase) CheckEligibility(ctx context.Context) (*ClosureEligibilityResult, error) {
 	actor, err := requireStrictAuthActor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if u.userRepo == nil || u.arthaPay == nil {
+	if u.userRepo == nil {
 		return nil, errs.ErrServiceUnavailable
 	}
 	if u.authZRepo != nil {
@@ -86,9 +96,16 @@ func (u *AccountClosureUsecase) CheckEligibility(ctx context.Context) (*ClosureE
 		return nil, errs.ErrNotFound
 	}
 	cooling := user.CoolingOffUntil != nil && user.CoolingOffUntil.After(time.Now().UTC())
-	eligible, reason, err := u.arthaPay.CheckClosureEligibility(ctx, actor.UserID)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errs.ErrServiceUnavailable, err)
+	eligible := true
+	reason := ""
+	if u.isArthaPayConfigured() {
+		var arthaErr error
+		eligible, reason, arthaErr = u.arthaPay.CheckClosureEligibility(ctx, actor.UserID)
+		if arthaErr != nil {
+			return nil, fmt.Errorf("%w: %v", errs.ErrServiceUnavailable, arthaErr)
+		}
+	} else if strings.TrimSpace(user.WalletRef) != "" {
+		return nil, fmt.Errorf("%w: ArthaPay service unavailable to verify active wallet closure eligibility", errs.ErrServiceUnavailable)
 	}
 	if cooling {
 		eligible = false
@@ -110,7 +127,7 @@ func (u *AccountClosureUsecase) CloseAccount(ctx context.Context) error {
 	if actor.MFAVerifiedAt == nil || time.Since(*actor.MFAVerifiedAt) > stepUpMFAMaxAge {
 		return fmt.Errorf("%w: closing account requires Step-Up MFA within 5 minutes", errs.ErrStepUpMFARequired)
 	}
-	if u.userRepo == nil || u.lifecycleRepo == nil || u.arthaPay == nil {
+	if u.userRepo == nil || u.lifecycleRepo == nil {
 		return errs.ErrServiceUnavailable
 	}
 
@@ -126,12 +143,16 @@ func (u *AccountClosureUsecase) CloseAccount(ctx context.Context) error {
 		return fmt.Errorf("%w: account is already closed", errs.ErrConflict)
 	}
 
-	eligible, reason, err := u.arthaPay.CheckClosureEligibility(ctx, actor.UserID)
-	if err != nil {
-		return fmt.Errorf("%w: verify ArthaPay closure eligibility: %v", errs.ErrServiceUnavailable, err)
-	}
-	if !eligible {
-		return fmt.Errorf("%w: %s", errs.ErrConflict, nonEmpty(reason, "ArthaPay balance or pending transaction prevents closure"))
+	if u.isArthaPayConfigured() {
+		eligible, reason, err := u.arthaPay.CheckClosureEligibility(ctx, actor.UserID)
+		if err != nil {
+			return fmt.Errorf("%w: verify ArthaPay closure eligibility: %v", errs.ErrServiceUnavailable, err)
+		}
+		if !eligible {
+			return fmt.Errorf("%w: %s", errs.ErrConflict, nonEmpty(reason, "ArthaPay balance or pending transaction prevents closure"))
+		}
+	} else if strings.TrimSpace(user.WalletRef) != "" {
+		return fmt.Errorf("%w: ArthaPay service unavailable to verify active wallet closure eligibility", errs.ErrServiceUnavailable)
 	}
 
 	var sessions []domain.Session

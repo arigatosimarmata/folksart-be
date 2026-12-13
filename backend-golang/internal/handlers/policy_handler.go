@@ -177,6 +177,16 @@ func (h *PolicyHandler) Evaluate(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Evaluation complete", res, nil)
 }
 
+// Validate godoc
+// @Summary Validate compiled CEL policy (dry-run)
+// @Description Validate CEL expression compilation and simulate enforcement decision
+// @Tags Policies
+// @Accept json
+// @Produce json
+// @Param id path string true "Policy ID"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /policies/{id}/validate [post]
 func (h *PolicyHandler) Validate(c *fiber.Ctx) error {
 	p3, ok := h.usecase.(domain.PolicyPhase3Usecase)
 	if !ok {

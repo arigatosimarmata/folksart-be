@@ -1,0 +1,111 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: folksart-clamav
+  namespace: folksart-be
+  labels:
+    app.kubernetes.io/name: folksart-clamav
+    app.kubernetes.io/component: av-scanner
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: folksart-clamav
+      app.kubernetes.io/component: av-scanner
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: folksart-clamav
+        app.kubernetes.io/component: av-scanner
+    spec:
+      containers:
+        - name: clamav
+          image: clamav/clamav:1.4
+          imagePullPolicy: IfNotPresent
+          # Profil demo/staging hemat RAM: pakai signature DB bawaan image clamav/clamav:1.4
+          # dan nonaktifkan daemon freshclam agar tidak terjadi lonjakan RAM reload ganda (2x engine).
+          # Untuk produksi: hapus CLAMAV_NO_FRESHCLAMD, mount PVC di /var/lib/clamav, lalu
+          # gunakan ConcurrentDatabaseReload no atau naikkan limit ke 4Gi.
+          env:
+            - name: CLAMAV_NO_FRESHCLAMD
+              value: "true"
+          ports:
+            - name: clamd
+              containerPort: 3310
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: clamd
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket:
+              port: clamd
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: clamd
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 1280Mi
+            limits:
+              cpu: "1"
+              memory: 2048Mi
+          volumeMounts:
+            - name: clamav-tmp
+              mountPath: /tmp
+      volumes:
+        - name: clamav-tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: folksart-clamav
+  namespace: folksart-be
+  labels:
+    app.kubernetes.io/name: folksart-clamav
+    app.kubernetes.io/component: av-scanner
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: folksart-clamav
+    app.kubernetes.io/component: av-scanner
+  ports:
+    - name: clamd
+      port: 3310
+      targetPort: clamd
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: folksart-clamav-allow-backend
+  namespace: folksart-be
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: folksart-clamav
+      app.kubernetes.io/component: av-scanner
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: folksart-be
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: folksart-be
+              app.kubernetes.io/component: api
+      ports:
+        - protocol: TCP
+          port: 3310

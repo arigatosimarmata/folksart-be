@@ -18,6 +18,14 @@ func NewSoDHandler(uc *usecases.SoDUsecase) *SoDHandler {
 	return &SoDHandler{uc: uc}
 }
 
+// List godoc
+// @Summary List Separation of Duties (SoD) rules
+// @Description List active and inactive SoD rules in caller tenant
+// @Tags Governance
+// @Produce json
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /sod-rules [get]
 func (h *SoDHandler) List(c *fiber.Ctx) error {
 	rules, err := h.uc.List(c.UserContext())
 	if err != nil {
@@ -30,6 +38,16 @@ func (h *SoDHandler) List(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "SoD rules", out, nil)
 }
 
+// Create godoc
+// @Summary Create SoD rule
+// @Description Create a Separation of Duties conflicting role-pair rule
+// @Tags Governance
+// @Accept json
+// @Produce json
+// @Param Idempotency-Key header string false "Idempotency key"
+// @Success 201 {object} httputil.Response
+// @Security BearerAuth
+// @Router /sod-rules [post]
 func (h *SoDHandler) Create(c *fiber.Ctx) error {
 	var req struct {
 		RuleCode        string `json:"ruleCode"`
@@ -54,6 +72,16 @@ func (h *SoDHandler) Create(c *fiber.Ctx) error {
 	return httputil.WriteStatusSuccessResponse(c, fiber.StatusCreated, "SoD rule created", mapSoDRule(*res), nil)
 }
 
+// Update godoc
+// @Summary Update SoD rule
+// @Description Update enforcement mode, reason, or active flag of an SoD rule
+// @Tags Governance
+// @Accept json
+// @Produce json
+// @Param id path string true "SoD Rule ID"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /sod-rules/{id} [patch]
 func (h *SoDHandler) Update(c *fiber.Ctx) error {
 	var req struct {
 		EnforcementMode string `json:"enforcementMode"`
@@ -70,6 +98,15 @@ func (h *SoDHandler) Update(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "SoD rule updated", mapSoDRule(*res), nil)
 }
 
+// Delete godoc
+// @Summary Delete SoD rule
+// @Description Delete an SoD rule from caller tenant
+// @Tags Governance
+// @Produce json
+// @Param id path string true "SoD Rule ID"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /sod-rules/{id} [delete]
 func (h *SoDHandler) Delete(c *fiber.Ctx) error {
 	if err := h.uc.Delete(c.UserContext(), c.Params("id")); err != nil {
 		return httputil.WriteErrorResponse(c, err)

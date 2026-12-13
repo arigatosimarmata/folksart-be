@@ -26,44 +26,55 @@ const (
 )
 
 type KYCUsecaseDeps struct {
-	KYCRepo    domain.KYCRepository
-	DocRepo    domain.KYCDocumentTransferRepository
-	UserRepo   domain.UserRepository
-	RoleRepo   domain.RoleRepository
-	AuthZRepo  domain.AuthZRepository
-	AuthZ      domain.AuthZEvaluator
-	IdemRepo   domain.IdempotencyRepository
-	UoW        domain.UnitOfWork
-	Storage    domain.ObjectStorage
-	Scanner    domain.AVScanner
-	KMS        security.KMSProvider
-	AuditRepo  domain.AuditRepository
-	NotifRepo  domain.NotificationRepository
-	SigningKey []byte
+	KYCRepo       domain.KYCRepository
+	DocRepo       domain.KYCDocumentTransferRepository
+	IdentityRepo  domain.KYCIdentityAndQueueRepository
+	UserRepo      domain.UserRepository
+	RoleRepo      domain.RoleRepository
+	AuthZRepo     domain.AuthZRepository
+	AuthZ         domain.AuthZEvaluator
+	IdemRepo      domain.IdempotencyRepository
+	CredRepo      domain.CredentialRepository
+	UoW           domain.UnitOfWork
+	Storage       domain.ObjectStorage
+	Scanner       domain.AVScanner
+	KMS           security.KMSProvider
+	AuditRepo     domain.AuditRepository
+	NotifRepo     domain.NotificationRepository
+	SigningKey    []byte
+	BlindIndexKey []byte
 }
 
 type kycUsecase struct {
-	kycRepo    domain.KYCRepository
-	docRepo    domain.KYCDocumentTransferRepository
-	userRepo   domain.UserRepository
-	roleRepo   domain.RoleRepository
-	authZRepo  domain.AuthZRepository
-	authZ      domain.AuthZEvaluator
-	idemRepo   domain.IdempotencyRepository
-	uow        domain.UnitOfWork
-	storage    domain.ObjectStorage
-	scanner    domain.AVScanner
-	kms        security.KMSProvider
-	auditRepo  domain.AuditRepository
-	notifRepo  domain.NotificationRepository
-	signingKey []byte
+	kycRepo       domain.KYCRepository
+	docRepo       domain.KYCDocumentTransferRepository
+	identityRepo  domain.KYCIdentityAndQueueRepository
+	userRepo      domain.UserRepository
+	roleRepo      domain.RoleRepository
+	authZRepo     domain.AuthZRepository
+	authZ         domain.AuthZEvaluator
+	idemRepo      domain.IdempotencyRepository
+	credRepo      domain.CredentialRepository
+	uow           domain.UnitOfWork
+	storage       domain.ObjectStorage
+	scanner       domain.AVScanner
+	kms           security.KMSProvider
+	auditRepo     domain.AuditRepository
+	notifRepo     domain.NotificationRepository
+	signingKey    []byte
+	blindIndexKey []byte
 }
 
 // NewKYCUsecase creates a KYCUsecase with basic dependencies (prefer NewKYCUsecaseWithDeps).
 func NewKYCUsecase(kr domain.KYCRepository, ur domain.UserRepository) domain.KYCUsecase {
+	var idRepo domain.KYCIdentityAndQueueRepository
+	if r, ok := kr.(domain.KYCIdentityAndQueueRepository); ok {
+		idRepo = r
+	}
 	return &kycUsecase{
-		kycRepo:  kr,
-		userRepo: ur,
+		kycRepo:      kr,
+		identityRepo: idRepo,
+		userRepo:     ur,
 	}
 }
 
@@ -75,21 +86,30 @@ func NewKYCUsecaseWithDeps(deps KYCUsecaseDeps) domain.KYCUsecase {
 			docRepo = tr
 		}
 	}
+	idRepo := deps.IdentityRepo
+	if idRepo == nil {
+		if ir, ok := deps.KYCRepo.(domain.KYCIdentityAndQueueRepository); ok {
+			idRepo = ir
+		}
+	}
 	return &kycUsecase{
-		kycRepo:    deps.KYCRepositoryOrFallback(),
-		docRepo:    docRepo,
-		userRepo:   deps.UserRepo,
-		roleRepo:   deps.RoleRepo,
-		authZRepo:  deps.AuthZRepo,
-		authZ:      deps.AuthZ,
-		idemRepo:   deps.IdemRepo,
-		uow:        deps.UoW,
-		storage:    deps.Storage,
-		scanner:    deps.Scanner,
-		kms:        deps.KMS,
-		auditRepo:  deps.AuditRepo,
-		notifRepo:  deps.NotifRepo,
-		signingKey: deps.SigningKey,
+		kycRepo:       deps.KYCRepositoryOrFallback(),
+		docRepo:       docRepo,
+		identityRepo:  idRepo,
+		userRepo:      deps.UserRepo,
+		roleRepo:      deps.RoleRepo,
+		authZRepo:     deps.AuthZRepo,
+		authZ:         deps.AuthZ,
+		idemRepo:      deps.IdemRepo,
+		credRepo:      deps.CredRepo,
+		uow:           deps.UoW,
+		storage:       deps.Storage,
+		scanner:       deps.Scanner,
+		kms:           deps.KMS,
+		auditRepo:     deps.AuditRepo,
+		notifRepo:     deps.NotifRepo,
+		signingKey:    deps.SigningKey,
+		blindIndexKey: deps.BlindIndexKey,
 	}
 }
 
@@ -305,12 +325,15 @@ func (u *kycUsecase) GetKYCStatus(ctx context.Context, targetUserID string) (*do
 		if docs == nil {
 			docs = []domain.KYCDocument{}
 		}
+		identityProfile := u.decryptVerificationIdentity(ctx, verif)
 		return &domain.KYCStatus{
 			VerificationID:  verif.ID,
 			TenantID:        actor.TenantID,
 			UserID:          targetUserID,
 			Status:          verif.Status,
 			IsHighRisk:      verif.IsHighRisk,
+			HasIdentity:     verif.IdentityDataEnc != "",
+			Identity:        identityProfile,
 			SubmittedAt:     &verif.SubmittedAt,
 			ReviewedBy:      verif.ReviewerID,
 			CheckerID:       verif.CheckerID,
@@ -420,6 +443,7 @@ func (u *kycUsecase) ReviewKYC(ctx context.Context, targetUserID, idempotencyKey
 			TenantID:        actor.TenantID,
 			UserID:          targetUserID,
 			Status:          status,
+			HasIdentity:     verif.IdentityDataEnc != "",
 			SubmittedAt:     &verif.SubmittedAt,
 			ReviewedBy:      &reviewerID,
 			ReviewedAt:      &now,
@@ -894,6 +918,7 @@ func (u *kycUsecase) EscalateHighRisk(ctx context.Context, targetUserID, note st
 			UserID:          targetUserID,
 			Status:          "Pending",
 			IsHighRisk:      true,
+			HasIdentity:     verif.IdentityDataEnc != "",
 			SubmittedAt:     &verif.SubmittedAt,
 			ReviewedBy:      &rev,
 			Documents:       verif.Documents,
@@ -1008,6 +1033,7 @@ func (u *kycUsecase) CheckHighRiskKYC(ctx context.Context, targetUserID, idempot
 			UserID:          targetUserID,
 			Status:          status,
 			IsHighRisk:      true,
+			HasIdentity:     verif.IdentityDataEnc != "",
 			SubmittedAt:     &verif.SubmittedAt,
 			ReviewedBy:      verif.ReviewerID,
 			CheckerID:       &checkerID,
@@ -1080,9 +1106,9 @@ func validateKYCDocuments(docs []domain.KYCDocument) ([]domain.KYCDocument, erro
 	for i, d := range docs {
 		docType := strings.ToUpper(strings.TrimSpace(d.DocType))
 		switch docType {
-		case "KTP", "PASSPORT", "SELFIE":
+		case "KTP", "PASSPORT", "SELFIE", "SELFIE_WITH_KTP", "NPWP", "SIM", "KK", "OTHER":
 		default:
-			return nil, fmt.Errorf("%w: invalid docType %q (allowed: KTP, PASSPORT, SELFIE)", errs.ErrValidation, d.DocType)
+			return nil, fmt.Errorf("%w: invalid docType %q (allowed: KTP, PASSPORT, SELFIE, SELFIE_WITH_KTP, NPWP, SIM, KK, OTHER)", errs.ErrValidation, d.DocType)
 		}
 
 		fileName := strings.TrimSpace(d.FileName)
@@ -1158,4 +1184,338 @@ func ensureKYCScansComplete(documents []domain.KYCDocument) error {
 		}
 	}
 	return nil
+}
+
+// UpsertKYCIdentity validates, blind-indexes, encrypts with KMS envelope DEK, and saves KTP/biodata identity details.
+func (u *kycUsecase) UpsertKYCIdentity(
+	ctx context.Context,
+	targetUserID, idempotencyKey string,
+	profile domain.KYCIdentityProfile,
+	acceptKYCConsent bool,
+	consentVersion, ipAddress string,
+) (*domain.KYCStatus, error) {
+	actor, err := requireStrictAuthActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	targetUserID = strings.TrimSpace(targetUserID)
+	if targetUserID == "" {
+		return nil, fmt.Errorf("%w: userID required", errs.ErrValidation)
+	}
+	if actor.UserID != targetUserID {
+		return nil, fmt.Errorf("%w: cannot submit KYC identity for another user", errs.ErrForbidden)
+	}
+	if !acceptKYCConsent {
+		return nil, fmt.Errorf("%w: KYC data processing consent (acceptKycConsent) is required", errs.ErrValidation)
+	}
+	if u.kycRepo == nil || u.identityRepo == nil || u.userRepo == nil || u.kms == nil || len(u.blindIndexKey) == 0 {
+		return nil, fmt.Errorf("%w: KYC identity encryption unavailable", errs.ErrServiceUnavailable)
+	}
+
+	now := time.Now().UTC()
+	norm, err := validateKYCIdentityProfile(profile, now)
+	if err != nil {
+		return nil, err
+	}
+	rawProfile, err := json.Marshal(norm)
+	if err != nil {
+		return nil, fmt.Errorf("%w: marshal KYC identity profile", errs.ErrInternal)
+	}
+	consentVer := nonEmpty(strings.TrimSpace(consentVersion), "2026-12")
+	idemKey := strings.TrimSpace(idempotencyKey)
+	idemScope := fmt.Sprintf("kyc:identity:%s:%s", actor.TenantID, actor.UserID)
+	reqHash := hashCanonicalParts(
+		norm.NIK, norm.FullName, norm.BirthPlace, norm.BirthDate,
+		norm.Address, norm.Gender, norm.Nationality, norm.NPWP, norm.Occupation, consentVer,
+	)
+
+	var result *domain.KYCStatus
+	err = runInTx(ctx, u.uow, func(txCtx context.Context) error {
+		if _, permSet, authErr := lockAuthoritativeActorStateInTx(txCtx, u.authZRepo, actor, ""); authErr != nil {
+			return authErr
+		} else if !hasAnyPerm(permSet, "ciam:kyc:submit") {
+			return fmt.Errorf("%w: missing required permission ciam:kyc:submit", errs.ErrForbidden)
+		}
+
+		if idemKey != "" {
+			if cached, idemErr := acquireIdempotencyInTx[domain.KYCStatus](txCtx, u.idemRepo, idemScope, idemKey, reqHash); idemErr != nil {
+				return idemErr
+			} else if cached != nil {
+				result = cached
+				return nil
+			}
+		}
+
+		user, err := u.userRepo.GetByID(txCtx, targetUserID)
+		if err != nil {
+			return err
+		}
+		if user == nil {
+			return errs.ErrNotFound
+		}
+
+		nikBlind := security.BlindIndex(u.blindIndexKey, norm.NIK)
+		dup, err := u.identityRepo.ExistsActiveNIKForOtherUser(txCtx, actor.TenantID, nikBlind, targetUserID)
+		if err != nil {
+			return err
+		}
+		if dup {
+			return fmt.Errorf("%w: NIK is already registered on another active KYC verification", errs.ErrConflict)
+		}
+
+		dek, dekRef, err := u.kms.GenerateWrappedDEK(txCtx)
+		if err != nil {
+			return fmt.Errorf("%w: wrap KYC identity DEK: %v", errs.ErrServiceUnavailable, err)
+		}
+		identityEnc, err := security.EncryptPII(dek, string(rawProfile))
+		if err != nil {
+			return fmt.Errorf("%w: encrypt KYC identity: %v", errs.ErrServiceUnavailable, err)
+		}
+
+		existing, err := u.kycRepo.GetLatestByTenantUser(txCtx, actor.TenantID, targetUserID)
+		if err != nil {
+			return err
+		}
+		if existing != nil && existing.Status == "Verified" {
+			return fmt.Errorf("%w: KYC verification is already verified", errs.ErrConflict)
+		}
+
+		var verifID string
+		var submittedAt time.Time
+		docs := []domain.KYCDocument{}
+		if existing != nil && existing.Status == "Pending" {
+			if err := u.identityRepo.UpsertVerificationIdentity(txCtx, actor.TenantID, existing.ID, nikBlind, identityEnc, dekRef); err != nil {
+				return err
+			}
+			verifID = existing.ID
+			submittedAt = existing.SubmittedAt
+			if existing.Documents != nil {
+				docs = existing.Documents
+			}
+		} else {
+			verifID = newUUIDv7String()
+			submittedAt = now
+			if err := u.kycRepo.StoreVerification(txCtx, &domain.KYCVerification{
+				ID:                verifID,
+				TenantID:          actor.TenantID,
+				UserID:            targetUserID,
+				Status:            "Pending",
+				IsHighRisk:        false,
+				NIKBlindIdx:       nikBlind,
+				IdentityDataEnc:   identityEnc,
+				IdentityDEKKMSRef: dekRef,
+				SubmittedAt:       submittedAt,
+			}); err != nil {
+				return err
+			}
+			if err := u.kycRepo.UpdateUserKYCStatus(txCtx, targetUserID, "Pending"); err != nil {
+				return err
+			}
+		}
+
+		if u.credRepo != nil {
+			if err := u.credRepo.RecordConsents(txCtx, []domain.UserConsent{{
+				UserID:        targetUserID,
+				PolicyType:    "kyc",
+				PolicyVersion: consentVer,
+				IPAddress:     nonEmpty(strings.TrimSpace(ipAddress), "127.0.0.1"),
+				AcceptedAt:    now,
+			}}); err != nil {
+				return fmt.Errorf("%w: record KYC consent: %v", errs.ErrServiceUnavailable, err)
+			}
+		}
+
+		if u.auditRepo != nil {
+			_ = u.auditRepo.Store(txCtx, &domain.AuditLog{
+				ID:             newUUIDv7String(),
+				TenantID:       actor.TenantID,
+				Timestamp:      now,
+				ActorID:        actor.UserID,
+				Action:         "kyc.identity.submitted",
+				TargetResource: "kyc_verification:" + verifID,
+				Severity:       "INFO",
+				Outcome:        "success",
+				RedactedPayload: fmt.Sprintf(
+					`{"verificationId":%q,"hasNpwp":%t,"consentVersion":%q}`, verifID, norm.NPWP != "", consentVer,
+				),
+			})
+		}
+
+		res := &domain.KYCStatus{
+			VerificationID: verifID,
+			TenantID:       actor.TenantID,
+			UserID:         targetUserID,
+			Status:         "Pending",
+			HasIdentity:    true,
+			Identity:       &norm,
+			SubmittedAt:    &submittedAt,
+			Documents:      docs,
+		}
+		if err := completeIdempotencyInTx(txCtx, u.idemRepo, idemScope, idemKey, 200, res); err != nil {
+			return err
+		}
+		result = res
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// ListVerifications lists tenant KYC verifications for reviewer/admin queues without bulk-decrypting PII.
+func (u *kycUsecase) ListVerifications(ctx context.Context, status string, page, limit int) ([]domain.KYCStatus, int, error) {
+	actor, err := requireStrictAuthActor(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	if u.identityRepo == nil {
+		return nil, 0, fmt.Errorf("%w: KYC queue repository unavailable", errs.ErrServiceUnavailable)
+	}
+	if err := u.requireAnyPermission(ctx, actor.TenantID, actor.UserID, "kyc:verification:read"); err != nil {
+		return nil, 0, err
+	}
+	status = strings.TrimSpace(status)
+	if status != "" {
+		switch status {
+		case "Pending", "Verified", "Failed", "Suspicious", "Rejected_Infected":
+		default:
+			return nil, 0, fmt.Errorf("%w: invalid KYC status filter %q", errs.ErrValidation, status)
+		}
+	}
+	if page < 1 {
+		page = 1
+	}
+	if limit <= 0 {
+		limit = 20
+	} else if limit > 100 {
+		limit = 100
+	}
+	offset := (page - 1) * limit
+	verifs, total, err := u.identityRepo.ListVerificationsByTenant(ctx, actor.TenantID, status, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]domain.KYCStatus, 0, len(verifs))
+	for _, v := range verifs {
+		docs := v.Documents
+		if docs == nil {
+			docs = []domain.KYCDocument{}
+		}
+		submitted := v.SubmittedAt
+		out = append(out, domain.KYCStatus{
+			VerificationID:  v.ID,
+			TenantID:        v.TenantID,
+			UserID:          v.UserID,
+			Status:          v.Status,
+			IsHighRisk:      v.IsHighRisk,
+			HasIdentity:     v.IdentityDataEnc != "",
+			SubmittedAt:     &submitted,
+			ReviewedBy:      v.ReviewerID,
+			CheckerID:       v.CheckerID,
+			ReviewedAt:      v.ReviewedAt,
+			Documents:       docs,
+			RejectionReason: v.ReviewerNote,
+		})
+	}
+	return out, total, nil
+}
+
+func (u *kycUsecase) decryptVerificationIdentity(ctx context.Context, verif *domain.KYCVerification) *domain.KYCIdentityProfile {
+	if verif == nil || verif.IdentityDataEnc == "" || verif.IdentityDEKKMSRef == "" || u.kms == nil {
+		return nil
+	}
+	dek, err := u.kms.UnwrapDEK(ctx, verif.IdentityDEKKMSRef)
+	if err != nil {
+		return nil
+	}
+	plain, err := security.DecryptPII(dek, verif.IdentityDataEnc)
+	if err != nil {
+		return nil
+	}
+	var profile domain.KYCIdentityProfile
+	if err := json.Unmarshal([]byte(plain), &profile); err != nil {
+		return nil
+	}
+	return &profile
+}
+
+func validateKYCIdentityProfile(in domain.KYCIdentityProfile, now time.Time) (domain.KYCIdentityProfile, error) {
+	nik, ok := normalizeIdentifierDigits(in.NIK)
+	if !ok || len(nik) != 16 {
+		return domain.KYCIdentityProfile{}, fmt.Errorf("%w: nik must contain exactly 16 digits", errs.ErrValidation)
+	}
+	fullName := strings.TrimSpace(in.FullName)
+	if len(fullName) < 2 || len(fullName) > 128 {
+		return domain.KYCIdentityProfile{}, fmt.Errorf("%w: fullName must be between 2 and 128 characters", errs.ErrValidation)
+	}
+	birthPlace := strings.TrimSpace(in.BirthPlace)
+	if len(birthPlace) > 128 {
+		return domain.KYCIdentityProfile{}, fmt.Errorf("%w: birthPlace exceeds 128 characters", errs.ErrValidation)
+	}
+	birthDate := strings.TrimSpace(in.BirthDate)
+	if birthDate != "" {
+		parsed, err := time.Parse("2006-01-02", birthDate)
+		if err != nil || parsed.After(now) {
+			return domain.KYCIdentityProfile{}, fmt.Errorf("%w: birthDate must be valid YYYY-MM-DD not in the future", errs.ErrValidation)
+		}
+	}
+	address := strings.TrimSpace(in.Address)
+	if len(address) > 500 {
+		return domain.KYCIdentityProfile{}, fmt.Errorf("%w: address exceeds 500 characters", errs.ErrValidation)
+	}
+	gender := strings.ToUpper(strings.TrimSpace(in.Gender))
+	if gender != "" && gender != "M" && gender != "F" && gender != "OTHER" {
+		return domain.KYCIdentityProfile{}, fmt.Errorf("%w: gender must be M, F, or OTHER", errs.ErrValidation)
+	}
+	nationality := strings.TrimSpace(in.Nationality)
+	if nationality == "" {
+		nationality = "ID"
+	} else if len(nationality) > 64 {
+		return domain.KYCIdentityProfile{}, fmt.Errorf("%w: nationality exceeds 64 characters", errs.ErrValidation)
+	}
+	npwpRaw := strings.TrimSpace(in.NPWP)
+	npwp := ""
+	if npwpRaw != "" {
+		var npwpOK bool
+		npwp, npwpOK = normalizeIdentifierDigits(npwpRaw)
+		if !npwpOK || (len(npwp) != 15 && len(npwp) != 16) {
+			return domain.KYCIdentityProfile{}, fmt.Errorf("%w: npwp must contain 15 or 16 digits", errs.ErrValidation)
+		}
+	}
+	occupation := strings.TrimSpace(in.Occupation)
+	if len(occupation) > 128 {
+		return domain.KYCIdentityProfile{}, fmt.Errorf("%w: occupation exceeds 128 characters", errs.ErrValidation)
+	}
+
+	return domain.KYCIdentityProfile{
+		NIK:         nik,
+		FullName:    fullName,
+		BirthPlace:  birthPlace,
+		BirthDate:   birthDate,
+		Address:     address,
+		Gender:      gender,
+		Nationality: nationality,
+		NPWP:        npwp,
+		Occupation:  occupation,
+	}, nil
+}
+
+func normalizeIdentifierDigits(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	var b strings.Builder
+	for i := 0; i < len(trimmed); i++ {
+		ch := trimmed[i]
+		switch {
+		case ch >= '0' && ch <= '9':
+			b.WriteByte(ch)
+		case ch == ' ' || ch == '-' || ch == '.':
+		default:
+			return "", false
+		}
+	}
+	return b.String(), b.Len() > 0
 }

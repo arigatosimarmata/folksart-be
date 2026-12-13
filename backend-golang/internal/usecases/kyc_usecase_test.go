@@ -96,6 +96,57 @@ func (m *memKYCRepo) UpdateUserKYCStatus(_ context.Context, userID, status strin
 	return nil
 }
 
+func (m *memKYCRepo) UpsertVerificationIdentity(_ context.Context, tenantID, verificationID, nikBlindIdx, identityEnc, dekRef string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.verifications[verificationID]
+	if !ok || v.TenantID != tenantID || v.Status != "Pending" {
+		return errs.ErrConflict
+	}
+	v.NIKBlindIdx = nikBlindIdx
+	v.IdentityDataEnc = identityEnc
+	v.IdentityDEKKMSRef = dekRef
+	return nil
+}
+
+func (m *memKYCRepo) ExistsActiveNIKForOtherUser(_ context.Context, tenantID, nikBlindIdx, excludeUserID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, v := range m.verifications {
+		if v.TenantID == tenantID && v.NIKBlindIdx == nikBlindIdx && v.UserID != excludeUserID &&
+			(v.Status == "Pending" || v.Status == "Verified") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *memKYCRepo) ListVerificationsByTenant(_ context.Context, tenantID, status string, limit, offset int) ([]domain.KYCVerification, int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var matched []domain.KYCVerification
+	for _, v := range m.verifications {
+		if v.TenantID != tenantID {
+			continue
+		}
+		if status != "" && v.Status != status {
+			continue
+		}
+		cp := *v
+		cp.Documents = append([]domain.KYCDocument(nil), m.documents[cp.ID]...)
+		matched = append(matched, cp)
+	}
+	total := len(matched)
+	if offset >= len(matched) {
+		return []domain.KYCVerification{}, total, nil
+	}
+	end := offset + limit
+	if end > len(matched) {
+		end = len(matched)
+	}
+	return matched[offset:end], total, nil
+}
+
 func setupKYCTestUsecase() (domain.KYCUsecase, *memKYCRepo, *mockRoleAuthZRepo, *mockRoleRepo, *mockUserRepo) {
 	userRepo := &mockUserRepo{
 		users: map[string]*domain.IAMUser{

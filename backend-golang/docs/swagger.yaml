@@ -32,9 +32,32 @@ definitions:
       highRiskUsers:
         type: integer
     type: object
+  dto.AccessRequestApprovalDTO:
+    properties:
+      approverId:
+        type: string
+      approverName:
+        type: string
+      decision:
+        type: string
+      id:
+        type: string
+      note:
+        type: string
+      reviewedAt:
+        type: string
+      stepName:
+        type: string
+    type: object
   dto.AccessRequestResponse:
     properties:
+      approvals:
+        items:
+          $ref: '#/definitions/dto.AccessRequestApprovalDTO'
+        type: array
       currentStep:
+        type: string
+      delegateApproverId:
         type: string
       durationHours:
         type: integer
@@ -135,8 +158,12 @@ definitions:
     type: object
   dto.CreateAccessRequest:
     properties:
+      delegateApproverId:
+        type: string
       durationHours:
         type: integer
+      multiStage:
+        type: boolean
       reason:
         type: string
       roleId:
@@ -177,6 +204,8 @@ definitions:
       description:
         type: string
       effect:
+        type: string
+      enforcementMode:
         type: string
       isActive:
         type: boolean
@@ -231,6 +260,54 @@ definitions:
       slug:
         type: string
     type: object
+  dto.CurrentUserResponse:
+    properties:
+      actorType:
+        type: string
+      coolingOffUntil:
+        type: string
+      createdAt:
+        type: string
+      department:
+        type: string
+      email:
+        type: string
+      id:
+        type: string
+      isVerified:
+        type: boolean
+      kycStatus:
+        type: string
+      mfaEnabled:
+        type: boolean
+      name:
+        type: string
+      riskScore:
+        type: integer
+      role:
+        type: string
+      scopes:
+        items:
+          type: string
+        type: array
+      status:
+        type: string
+      tenantId:
+        type: string
+      userType:
+        type: string
+      username:
+        type: string
+      walletRef:
+        type: string
+    type: object
+  dto.DelegateAccessRequest:
+    properties:
+      delegateApproverId:
+        type: string
+    required:
+    - delegateApproverId
+    type: object
   dto.EnrollUserRequest:
     properties:
       department:
@@ -273,6 +350,15 @@ definitions:
       token:
         type: string
     type: object
+  dto.KYCCheckerDecisionRequest:
+    properties:
+      note:
+        type: string
+      status:
+        type: string
+    required:
+    - status
+    type: object
   dto.KYCDocumentDTO:
     properties:
       bucketStage:
@@ -294,6 +380,57 @@ definitions:
       uploadPending:
         type: boolean
     type: object
+  dto.KYCEscalateRequest:
+    properties:
+      note:
+        type: string
+    type: object
+  dto.KYCIdentityProfileDTO:
+    properties:
+      address:
+        type: string
+      birthDate:
+        type: string
+      birthPlace:
+        type: string
+      fullName:
+        type: string
+      gender:
+        type: string
+      nationality:
+        type: string
+      nik:
+        type: string
+      npwp:
+        type: string
+      occupation:
+        type: string
+    type: object
+  dto.KYCIdentityUpsertRequest:
+    properties:
+      acceptKycConsent:
+        type: boolean
+      address:
+        type: string
+      birthDate:
+        type: string
+      birthPlace:
+        type: string
+      consentVersion:
+        type: string
+      fullName:
+        type: string
+      gender:
+        type: string
+      nationality:
+        type: string
+      nik:
+        type: string
+      npwp:
+        type: string
+      occupation:
+        type: string
+    type: object
   dto.KYCReviewRequest:
     properties:
       note:
@@ -307,10 +444,18 @@ definitions:
     type: object
   dto.KYCStatusResponse:
     properties:
+      checkerId:
+        type: string
       documents:
         items:
           $ref: '#/definitions/dto.KYCDocumentDTO'
         type: array
+      hasIdentity:
+        type: boolean
+      identity:
+        $ref: '#/definitions/dto.KYCIdentityProfileDTO'
+      isHighRisk:
+        type: boolean
       kycStatus:
         type: string
       rejectionReason:
@@ -322,6 +467,21 @@ definitions:
       submittedAt:
         type: string
       userId:
+        type: string
+      verificationId:
+        type: string
+    type: object
+  dto.KYCUploadURLRequest:
+    properties:
+      docType:
+        type: string
+      fileName:
+        type: string
+      fileSize:
+        type: integer
+      mimeType:
+        type: string
+      sha256Hash:
         type: string
     type: object
   dto.LoginV1Request:
@@ -335,6 +495,8 @@ definitions:
       identifier:
         type: string
       password:
+        type: string
+      recoveryCode:
         type: string
       tenantSlug:
         type: string
@@ -421,6 +583,8 @@ definitions:
         type: string
       effect:
         type: string
+      enforcementMode:
+        type: string
       id:
         type: string
       isActive:
@@ -502,6 +666,10 @@ definitions:
       code:
         type: string
       redirectUri:
+        type: string
+      relayState:
+        type: string
+      samlResponse:
         type: string
       state:
         type: string
@@ -637,29 +805,30 @@ definitions:
         type: string
       clientSecret:
         type: string
+      ipAllowlist:
+        items:
+          type: string
+        type: array
       issuerUrl:
         type: string
       jwksUri:
         type: string
+      protocol:
+        type: string
+      providerAlias:
+        type: string
+      samlMetadataXml:
+        type: string
+    type: object
+  dto.UpsertSCIMConfigRequest:
+    properties:
+      ipAllowlist:
+        items:
+          type: string
+        type: array
       providerAlias:
         type: string
     type: object
-  dto.CurrentUserResponse:
-    allOf:
-    - $ref: '#/definitions/dto.UserResponse'
-    - type: object
-      properties:
-        actorType:
-          type: string
-        coolingOffUntil:
-          type: string
-          format: date-time
-        mfaEnabled:
-          type: boolean
-        scopes:
-          type: array
-          items:
-            type: string
   dto.UserResponse:
     properties:
       createdAt:
@@ -707,6 +876,32 @@ definitions:
       code:
         type: string
     type: object
+  dto.WebAuthnAssertFinishRequest:
+    properties:
+      authenticatorData:
+        type: string
+      challengeId:
+        type: string
+      clientDataJson:
+        type: string
+      credentialId:
+        type: string
+      signature:
+        type: string
+    type: object
+  dto.WebAuthnRegisterFinishRequest:
+    properties:
+      challengeId:
+        type: string
+      clientDataJson:
+        type: string
+      credentialId:
+        type: string
+      label:
+        type: string
+      publicKeySpki:
+        type: string
+    type: object
   httputil.Response:
     properties:
       code:
@@ -728,10 +923,10 @@ info:
 paths:
   /access-requests:
     get:
-      description: List access requests within the caller tenant optionally filtered
-        by status
+      description: List JIT access requests in caller tenant optionally filtered by
+        status
       parameters:
-      - description: Filter by request status
+      - description: Filter status (pending, approved, rejected, expired, revoked)
         in: query
         name: status
         type: string
@@ -753,12 +948,11 @@ paths:
       - BearerAuth: []
       summary: List JIT access requests
       tags:
-      - Access Requests (IGA)
+      - Access Requests
     post:
       consumes:
       - application/json
-      description: Create a time-bound privilege elevation request within the authenticated
-        caller tenant
+      description: Request temporary JIT elevated role membership in the active tenant
       parameters:
       - description: Idempotency key
         in: header
@@ -786,13 +980,13 @@ paths:
       - BearerAuth: []
       summary: Submit JIT access request
       tags:
-      - Access Requests (IGA)
+      - Access Requests
   /access-requests/{id}/approve:
     post:
       consumes:
       - application/json
-      description: Approve a pending access request and provision temporary JIT role
-        assignment atomically
+      description: Approve a pending JIT access request (Step-Up MFA required for
+        privileged L2 roles)
       parameters:
       - description: Access Request ID
         in: path
@@ -826,12 +1020,46 @@ paths:
       - BearerAuth: []
       summary: Approve JIT access request
       tags:
-      - Access Requests (IGA)
+      - Access Requests
+  /access-requests/{id}/delegate:
+    patch:
+      consumes:
+      - application/json
+      description: Assign a delegate approver for a pending JIT access request
+      parameters:
+      - description: Access Request ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Delegate approver payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.DelegateAccessRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AccessRequestResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Delegate JIT access request approver
+      tags:
+      - Access Requests
   /access-requests/{id}/reject:
     post:
       consumes:
       - application/json
-      description: Reject a pending access request with justification
+      description: Reject a pending JIT access request
       parameters:
       - description: Access Request ID
         in: path
@@ -865,7 +1093,108 @@ paths:
       - BearerAuth: []
       summary: Reject JIT access request
       tags:
-      - Access Requests (IGA)
+      - Access Requests
+  /access-reviews:
+    get:
+      description: List periodic IGA access review campaigns in caller tenant (requires
+        iga:review:manage or iga:review:certify)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: List access review campaigns
+      tags:
+      - Governance
+    post:
+      consumes:
+      - application/json
+      description: Create an IGA access review campaign for tenant memberships
+      parameters:
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Create access review campaign
+      tags:
+      - Governance
+  /access-reviews/{id}/certify:
+    post:
+      consumes:
+      - application/json
+      description: Record reviewer decision on a campaign item (certify or revoke)
+      parameters:
+      - description: Access Review Campaign ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Certify or revoke access review item
+      tags:
+      - Governance
+  /account/close:
+    post:
+      description: Close authenticated customer account with Step-Up MFA < 5m and
+        cryptographic DEK erasure
+      parameters:
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Self-close account and erase personal DEK
+      tags:
+      - Account
+  /account/closure-eligibility:
+    get:
+      description: Verify cooling-off status and ArthaPay balance/transaction eligibility
+        (allowed without ArthaPay when user has no wallet_ref)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Check account self-closure eligibility
+      tags:
+      - Account
   /audit-logs:
     get:
       description: Query immutable tenant-scoped audit log records filtered by severity
@@ -1090,6 +1419,38 @@ paths:
       summary: Initiate TOTP MFA enrollment
       tags:
       - Auth & Sessions
+  /auth/mfa/methods:
+    get:
+      description: Return TOTP, WebAuthn passkeys, and remaining recovery codes for
+        the authenticated user
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: List registered MFA methods
+      tags:
+      - Auth & Sessions
+  /auth/mfa/recovery-codes:
+    post:
+      description: Issue single-use recovery codes (requires Step-Up MFA < 5m and
+        no active cooling-off)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Generate single-use MFA recovery codes
+      tags:
+      - Auth & Sessions
   /auth/mfa/verify:
     post:
       consumes:
@@ -1112,6 +1473,108 @@ paths:
       security:
       - BearerAuth: []
       summary: Verify and enable TOTP MFA
+      tags:
+      - Auth & Sessions
+  /auth/mfa/webauthn/{id}:
+    delete:
+      description: Delete a registered WebAuthn credential (requires Step-Up MFA)
+      parameters:
+      - description: Passkey Method ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Remove registered WebAuthn passkey
+      tags:
+      - Auth & Sessions
+  /auth/mfa/webauthn/authenticate/begin:
+    post:
+      description: Generate FIDO2/WebAuthn assertion challenge for step-up authentication
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Begin WebAuthn passkey assertion
+      tags:
+      - Auth & Sessions
+  /auth/mfa/webauthn/authenticate/finish:
+    post:
+      consumes:
+      - application/json
+      description: Verify WebAuthn assertion and refresh session MFA verification
+        timestamp
+      parameters:
+      - description: WebAuthn assertion finish
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.WebAuthnAssertFinishRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Finish WebAuthn passkey assertion
+      tags:
+      - Auth & Sessions
+  /auth/mfa/webauthn/register/begin:
+    post:
+      description: Start FIDO2/WebAuthn passkey registration challenge (requires Step-Up
+        MFA)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Begin WebAuthn passkey registration
+      tags:
+      - Auth & Sessions
+  /auth/mfa/webauthn/register/finish:
+    post:
+      consumes:
+      - application/json
+      description: Complete FIDO2/WebAuthn passkey registration using signed clientDataJSON
+        & public key
+      parameters:
+      - description: WebAuthn registration finish
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.WebAuthnRegisterFinishRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Finish WebAuthn passkey registration
       tags:
       - Auth & Sessions
   /auth/password/change:
@@ -1308,9 +1771,10 @@ paths:
       - Auth & Sessions
   /auth/sso/{provider}/authorize:
     get:
-      description: Generate PKCE authorization URL for an external OIDC provider
+      description: Generate authorization URL for configured tenant OIDC/SAML IdP
+        provider
       parameters:
-      - description: IDP provider alias
+      - description: IdP Provider Alias
         in: path
         name: provider
         required: true
@@ -1318,10 +1782,15 @@ paths:
       - description: Tenant slug
         in: query
         name: tenant
+        required: true
         type: string
-      - description: Callback redirect URI
+      - description: OIDC callback URL
         in: query
         name: redirect_uri
+        type: string
+      - description: SAML ACS URL
+        in: query
+        name: saml_acs_url
         type: string
       produces:
       - application/json
@@ -1329,37 +1798,32 @@ paths:
         "200":
           description: OK
           schema:
-            allOf:
-            - $ref: '#/definitions/httputil.Response'
-            - properties:
-                data:
-                  additionalProperties: true
-                  type: object
-              type: object
-      summary: Start Workforce OIDC SSO
+            $ref: '#/definitions/httputil.Response'
+      summary: Start Workforce SSO (OIDC / SAML)
       tags:
-      - Workforce SSO
+      - Auth & Sessions
   /auth/sso/{provider}/callback:
     post:
       consumes:
       - application/json
-      description: Exchange authorization code and PKCE state for internal opaque
-        session tokens
+      description: Exchange OIDC code or SAML assertion into opaque session tokens
       parameters:
-      - description: IDP provider alias
+      - description: IdP Provider Alias
         in: path
         name: provider
         required: true
         type: string
-      - description: Device identifier
-        in: header
-        name: X-Device-Id
-        type: string
       - description: Tenant slug
         in: query
         name: tenant
+        required: true
         type: string
-      - description: SSO callback payload
+      - description: Device ID
+        in: header
+        name: X-Device-Id
+        required: true
+        type: string
+      - description: OIDC or SAML callback payload
         in: body
         name: request
         required: true
@@ -1377,13 +1841,84 @@ paths:
                 data:
                   $ref: '#/definitions/dto.TokenV1Response'
               type: object
-        "401":
-          description: Unauthorized
+      summary: Complete Workforce SSO callback
+      tags:
+      - Auth & Sessions
+  /auth/sso/{provider}/saml/metadata:
+    get:
+      description: Return SAML 2.0 SP metadata XML for tenant IdP configuration
+      parameters:
+      - description: IdP Provider Alias
+        in: path
+        name: provider
+        required: true
+        type: string
+      - description: Tenant slug
+        in: query
+        name: tenant
+        required: true
+        type: string
+      - description: Assertion Consumer Service URL
+        in: query
+        name: acs_url
+        type: string
+      produces:
+      - application/xml
+      responses:
+        "200":
+          description: XML Metadata
+          schema:
+            type: string
+      summary: Get SAML 2.0 Service Provider metadata XML
+      tags:
+      - Auth & Sessions
+  /documents/{doc_id}:
+    get:
+      description: Issue a 60s signed download URL for clean KYC documents with PII
+        access audit logging
+      parameters:
+      - description: KYC Document ID
+        in: path
+        name: doc_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
           schema:
             $ref: '#/definitions/httputil.Response'
-      summary: Complete Workforce OIDC SSO
+      security:
+      - BearerAuth: []
+      summary: Request signed KYC document download URL
       tags:
-      - Workforce SSO
+      - KYC
+  /documents/{doc_id}/content:
+    get:
+      description: Validate signed 60s download token and stream decrypted clean KYC
+        document bytes
+      parameters:
+      - description: KYC Document ID
+        in: path
+        name: doc_id
+        required: true
+        type: string
+      - description: Signed download token
+        in: query
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      summary: Download decrypted clean KYC document bytes
+      tags:
+      - KYC
   /health/live:
     get:
       description: Zero-dependency Kubernetes liveness probe (also exposed at /health/live)
@@ -1658,6 +2193,64 @@ paths:
       summary: Rotate service client secret
       tags:
       - Internal & Service Clients
+  /kyc/quarantine-upload/{token}:
+    put:
+      consumes:
+      - application/octet-stream
+      description: Receive raw image/PDF bytes for a signed 2m upload token, verify
+        SHA-256 + magic bytes + ClamAV scan, and encrypt to clean storage
+      parameters:
+      - description: Signed quarantine upload token
+        in: path
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      summary: Upload KYC binary document to quarantine
+      tags:
+      - KYC
+  /kyc/verifications:
+    get:
+      description: List tenant-scoped KYC verifications filtered by status for reviewers
+        (without bulk PII decryption)
+      parameters:
+      - description: Filter status (Pending, Verified, Failed, Suspicious, Rejected_Infected)
+        in: query
+        name: status
+        type: string
+      - description: Page number (default 1)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 20, max 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.KYCStatusResponse'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List tenant KYC verifications queue
+      tags:
+      - KYC
   /notification-rules:
     get:
       description: Return configured security notification alert rules for the actor's
@@ -1910,6 +2503,29 @@ paths:
       security:
       - BearerAuth: []
       summary: Update authorization policy
+      tags:
+      - Policies
+  /policies/{id}/validate:
+    post:
+      consumes:
+      - application/json
+      description: Validate CEL expression compilation and simulate enforcement decision
+      parameters:
+      - description: Policy ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Validate compiled CEL policy (dry-run)
       tags:
       - Policies
   /policies/evaluate:
@@ -2185,6 +2801,120 @@ paths:
       summary: Assign role to user/membership
       tags:
       - Roles & Permissions
+  /scim/v2/Users:
+    get:
+      description: List workforce users via SCIM 2.0 protocol (served at root /scim/v2/Users;
+        requires scoped SCIM Bearer + IP allowlist)
+      parameters:
+      - description: 1-based start index
+        in: query
+        name: startIndex
+        type: integer
+      - description: Page size
+        in: query
+        name: count
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: SCIM 2.0 list tenant users
+      tags:
+      - SCIM
+    post:
+      consumes:
+      - application/json
+      description: Create/provision a workforce user via SCIM 2.0 (served at root
+        /scim/v2/Users)
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: SCIM 2.0 provision workforce user
+      tags:
+      - SCIM
+  /scim/v2/Users/{id}:
+    get:
+      description: Retrieve a workforce user via SCIM 2.0 (served at root /scim/v2/Users/{id})
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: SCIM 2.0 get tenant user
+      tags:
+      - SCIM
+    patch:
+      consumes:
+      - application/json
+      description: Apply SCIM 2.0 PATCH operations (e.g. active=false deprovisioning)
+        (served at root /scim/v2/Users/{id})
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: SCIM 2.0 patch or deactivate workforce user
+      tags:
+      - SCIM
+    put:
+      consumes:
+      - application/json
+      description: Update user displayName, department, or active state via SCIM 2.0
+        (served at root /scim/v2/Users/{id})
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: SCIM 2.0 replace workforce user
+      tags:
+      - SCIM
   /sessions:
     get:
       description: List up to 4 active device sessions (accepts full Bearer or 409
@@ -2230,6 +2960,176 @@ paths:
       summary: Revoke a device session
       tags:
       - Auth & Sessions
+  /sod-rules:
+    get:
+      description: List active and inactive SoD rules in caller tenant
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: List Separation of Duties (SoD) rules
+      tags:
+      - Governance
+    post:
+      consumes:
+      - application/json
+      description: Create a Separation of Duties conflicting role-pair rule
+      parameters:
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Create SoD rule
+      tags:
+      - Governance
+  /sod-rules/{id}:
+    delete:
+      description: Delete an SoD rule from caller tenant
+      parameters:
+      - description: SoD Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete SoD rule
+      tags:
+      - Governance
+    patch:
+      consumes:
+      - application/json
+      description: Update enforcement mode, reason, or active flag of an SoD rule
+      parameters:
+      - description: SoD Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Update SoD rule
+      tags:
+      - Governance
+  /support/recovery-requests:
+    get:
+      description: List 4-eyes support account recovery requests in caller tenant
+        (requires support:recovery:initiate or approve)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: List support account recovery requests
+      tags:
+      - Governance
+    post:
+      consumes:
+      - application/json
+      description: Create a maker-initiated support recovery request with KYC evidence
+        reference
+      parameters:
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Initiate 4-eyes support account recovery
+      tags:
+      - Governance
+  /support/recovery-requests/{id}/approve:
+    post:
+      description: Checker approves recovery (SOD-01 + Step-Up MFA < 5m), resets auth
+        factors, revokes sessions, and triggers 24h cooling-off
+      parameters:
+      - description: Recovery Request ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Approve support account recovery (2nd Checker)
+      tags:
+      - Governance
+  /support/recovery-requests/{id}/reject:
+    post:
+      consumes:
+      - application/json
+      description: Reject a pending support account recovery request
+      parameters:
+      - description: Recovery Request ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Reject support account recovery
+      tags:
+      - Governance
   /tenants:
     get:
       description: List onboarded tenants (optionally including purging tenants)
@@ -2410,6 +3310,79 @@ paths:
       security:
       - BearerAuth: []
       summary: Configure tenant OIDC identity provider
+      tags:
+      - Tenants
+  /tenants/{tid}/kill-switch:
+    get:
+      description: List pending and executed 4-eyes kill-switch requests for a tenant
+      parameters:
+      - description: Tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: List tenant kill-switch requests
+      tags:
+      - Tenants
+    post:
+      consumes:
+      - application/json
+      description: Initiate a 4-eyes tenant kill-switch (or execute directly in emergency
+        mode with Step-Up MFA < 5m)
+      parameters:
+      - description: Tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Initiate or execute tenant kill-switch (4-eyes)
+      tags:
+      - Tenants
+  /tenants/{tid}/scim-config:
+    put:
+      consumes:
+      - application/json
+      description: Generate a rotatable scoped SCIM bearer token and optional IP allowlist
+        for a tenant
+      parameters:
+      - description: Tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: SCIM configuration
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/dto.UpsertSCIMConfigRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Configure or rotate tenant SCIM 2.0 token
       tags:
       - Tenants
   /tenants/{tid}/security-policy:
@@ -2770,6 +3743,181 @@ paths:
       summary: Submit KYC document metadata
       tags:
       - KYC
+  /users/{id}/kyc/check:
+    post:
+      consumes:
+      - application/json
+      description: Execute 2nd-checker decision on high-risk KYC (SOD-02 + Step-Up
+        MFA < 5m)
+      parameters:
+      - description: Target User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
+      - description: 2nd-checker decision
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.KYCCheckerDecisionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.KYCStatusResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: High-risk KYC 2nd-checker decision
+      tags:
+      - KYC
+  /users/{id}/kyc/escalate:
+    post:
+      consumes:
+      - application/json
+      description: Flag a pending KYC submission as high-risk for mandatory 2nd-checker
+        decision
+      parameters:
+      - description: Target User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Escalation note
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/dto.KYCEscalateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.KYCStatusResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Escalate KYC verification to high-risk 2nd checker
+      tags:
+      - KYC
+  /users/{id}/kyc/profile:
+    put:
+      consumes:
+      - application/json
+      description: Validate NIK/NPWP and biodata, blind-index NIK, encrypt payload
+        with KMS envelope DEK, and record KYC consent
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        name: Idempotency-Key
+        type: string
+      - description: KTP and identity biodata payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.KYCIdentityUpsertRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httputil.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.KYCStatusResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Submit or update KTP / identity biodata for KYC
+      tags:
+      - KYC
+  /users/{id}/kyc/upload-url:
+    post:
+      consumes:
+      - application/json
+      description: Register pending KYC document metadata and issue a 2-minute signed
+        quarantine PUT URL
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 'KYC document upload request (docType: KTP, PASSPORT, SELFIE,
+          SELFIE_WITH_KTP, NPWP, SIM, KK, OTHER)'
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.KYCUploadURLRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      security:
+      - BearerAuth: []
+      summary: Request presigned KYC quarantine upload URL
+      tags:
+      - KYC
+  /webhooks/arthapay:
+    post:
+      consumes:
+      - application/json
+      description: Verify HMAC-SHA256 signature, ±5m timestamp window, and event idempotency
+        from ArthaPay
+      parameters:
+      - description: HMAC-SHA256 signature
+        in: header
+        name: X-ArthaPay-Signature
+        required: true
+        type: string
+      - description: Unix timestamp seconds
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Unique webhook event ID
+        in: header
+        name: X-Event-Id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httputil.Response'
+      summary: Receive signed ArthaPay wallet webhook
+      tags:
+      - Account
 schemes:
 - http
 - https

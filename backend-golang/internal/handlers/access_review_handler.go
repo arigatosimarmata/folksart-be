@@ -18,6 +18,14 @@ func NewAccessReviewHandler(uc *usecases.AccessReviewUsecase) *AccessReviewHandl
 	return &AccessReviewHandler{uc: uc}
 }
 
+// List godoc
+// @Summary List access review campaigns
+// @Description List periodic IGA access review campaigns in caller tenant (requires iga:review:manage or iga:review:certify)
+// @Tags Governance
+// @Produce json
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /access-reviews [get]
 func (h *AccessReviewHandler) List(c *fiber.Ctx) error {
 	list, err := h.uc.List(c.UserContext())
 	if err != nil {
@@ -30,6 +38,16 @@ func (h *AccessReviewHandler) List(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Access reviews", out, nil)
 }
 
+// Create godoc
+// @Summary Create access review campaign
+// @Description Create an IGA access review campaign for tenant memberships
+// @Tags Governance
+// @Accept json
+// @Produce json
+// @Param Idempotency-Key header string false "Idempotency key"
+// @Success 201 {object} httputil.Response
+// @Security BearerAuth
+// @Router /access-reviews [post]
 func (h *AccessReviewHandler) Create(c *fiber.Ctx) error {
 	var req struct {
 		Name    string `json:"name"`
@@ -45,6 +63,17 @@ func (h *AccessReviewHandler) Create(c *fiber.Ctx) error {
 	return httputil.WriteStatusSuccessResponse(c, fiber.StatusCreated, "Access review campaign created", mapAccessReview(*rev), nil)
 }
 
+// Certify godoc
+// @Summary Certify or revoke access review item
+// @Description Record reviewer decision on a campaign item (certify or revoke)
+// @Tags Governance
+// @Accept json
+// @Produce json
+// @Param id path string true "Access Review Campaign ID"
+// @Param Idempotency-Key header string false "Idempotency key"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /access-reviews/{id}/certify [post]
 func (h *AccessReviewHandler) Certify(c *fiber.Ctx) error {
 	var req struct {
 		ItemID   string `json:"itemId"`

@@ -25,4 +25,5 @@ data:
   TRUSTED_PROXIES: "10.42.0.0/16"
   PROXY_HEADER: "X-Forwarded-For"
   ARTHAPAY_BASE_URL: ""
+  # Isi "folksart-clamav.folksart-be.svc.cluster.local:3310" setelah deploy/k3s/clamav.yaml Ready 1/1
   CLAMAV_ADDR: ""

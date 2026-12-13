@@ -16,6 +16,17 @@ func NewAccessRequestHandler(u domain.AccessRequestUsecase) *AccessRequestHandle
 	return &AccessRequestHandler{usecase: u}
 }
 
+// Submit godoc
+// @Summary Submit JIT access request
+// @Description Request temporary JIT elevated role membership in the active tenant
+// @Tags Access Requests
+// @Accept json
+// @Produce json
+// @Param Idempotency-Key header string false "Idempotency key"
+// @Param request body dto.CreateAccessRequest true "Access request payload"
+// @Success 200 {object} httputil.Response{data=dto.AccessRequestResponse}
+// @Security BearerAuth
+// @Router /access-requests [post]
 func (h *AccessRequestHandler) Submit(c *fiber.Ctx) error {
 	var req dto.CreateAccessRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -42,6 +53,15 @@ func (h *AccessRequestHandler) Submit(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Request submitted successfully", mapARToDTO(*resp), nil)
 }
 
+// List godoc
+// @Summary List JIT access requests
+// @Description List JIT access requests in caller tenant optionally filtered by status
+// @Tags Access Requests
+// @Produce json
+// @Param status query string false "Filter status (pending, approved, rejected, expired, revoked)"
+// @Success 200 {object} httputil.Response{data=[]dto.AccessRequestResponse}
+// @Security BearerAuth
+// @Router /access-requests [get]
 func (h *AccessRequestHandler) List(c *fiber.Ctx) error {
 	status := c.Query("status")
 	resp, err := h.usecase.ListRequests(c.UserContext(), status)
@@ -57,6 +77,18 @@ func (h *AccessRequestHandler) List(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Success", dtos, map[string]interface{}{"total": len(dtos)})
 }
 
+// Approve godoc
+// @Summary Approve JIT access request
+// @Description Approve a pending JIT access request (Step-Up MFA required for privileged L2 roles)
+// @Tags Access Requests
+// @Accept json
+// @Produce json
+// @Param id path string true "Access Request ID"
+// @Param Idempotency-Key header string true "Idempotency key"
+// @Param request body dto.ApproveAccessRequest true "Approval decision"
+// @Success 200 {object} httputil.Response{data=dto.AccessRequestResponse}
+// @Security BearerAuth
+// @Router /access-requests/{id}/approve [post]
 func (h *AccessRequestHandler) Approve(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
@@ -76,6 +108,18 @@ func (h *AccessRequestHandler) Approve(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Request approved successfully", mapARToDTO(*resp), nil)
 }
 
+// Reject godoc
+// @Summary Reject JIT access request
+// @Description Reject a pending JIT access request
+// @Tags Access Requests
+// @Accept json
+// @Produce json
+// @Param id path string true "Access Request ID"
+// @Param Idempotency-Key header string true "Idempotency key"
+// @Param request body dto.RejectAccessRequest true "Rejection reason"
+// @Success 200 {object} httputil.Response{data=dto.AccessRequestResponse}
+// @Security BearerAuth
+// @Router /access-requests/{id}/reject [post]
 func (h *AccessRequestHandler) Reject(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
@@ -95,6 +139,17 @@ func (h *AccessRequestHandler) Reject(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Request rejected successfully", mapARToDTO(*resp), nil)
 }
 
+// Delegate godoc
+// @Summary Delegate JIT access request approver
+// @Description Assign a delegate approver for a pending JIT access request
+// @Tags Access Requests
+// @Accept json
+// @Produce json
+// @Param id path string true "Access Request ID"
+// @Param request body dto.DelegateAccessRequest true "Delegate approver payload"
+// @Success 200 {object} httputil.Response{data=dto.AccessRequestResponse}
+// @Security BearerAuth
+// @Router /access-requests/{id}/delegate [patch]
 func (h *AccessRequestHandler) Delegate(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {

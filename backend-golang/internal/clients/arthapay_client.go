@@ -43,6 +43,11 @@ func NewArthaPayClient(httpClient *http.Client, baseURL string) domain.ArthaPayC
 	}
 }
 
+// IsConfigured reports whether an ArthaPay outbound base URL is configured.
+func (c *arthaPayClient) IsConfigured() bool {
+	return c != nil && strings.TrimSpace(c.baseURL) != ""
+}
+
 func (c *arthaPayClient) CreateWallet(ctx context.Context, userID, currency string) error {
 	if c.baseURL == "" {
 		return fmt.Errorf("ARTHAPAY_BASE_URL is not configured")

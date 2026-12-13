@@ -2,7 +2,7 @@
 
 Direktori operasional di server `artech` ditetapkan di `/opt/app/folksart-be`. Seluruh image rilis diambil dari GHCR menggunakan digest (`ghcr.io/arigatosimarmata/folksart-be@sha256:...`).
 
-> **Catatan ArthaPay & ClamAV:** Pada rilis awal, `ARTHAPAY_BASE_URL` dan `CLAMAV_ADDR` dikosongkan (`""`) pada [`configmap.yaml`](./configmap.yaml). Di mode `production`, `ARTHAPAY_BASE_URL=""` menonaktifkan loop background wallet outbox secara eksplisit.
+> **Catatan ArthaPay & ClamAV:** Pada rilis awal, `ARTHAPAY_BASE_URL` dan `CLAMAV_ADDR` dikosongkan (`""`) pada [`configmap.yaml`](./configmap.yaml). Ketika `ARTHAPAY_BASE_URL=""`, background worker outbox wallet dinonaktifkan, sedangkan endpoint Tutup Akun Mandiri (`/api/v1/account/closure-eligibility` & `POST /api/v1/account/close`) tetap dapat dijalankan bagi user tanpa `wallet_ref` (tetap fail-closed `503` jika user sudah memiliki `wallet_ref`). Untuk mengaktifkan upload biner KYC (`/users/:id/kyc/upload-url`), deploy [`clamav.yaml`](./clamav.yaml) lalu isi `CLAMAV_ADDR`.
 
 ---
 
@@ -122,7 +122,16 @@ Ganti `REPLACE_WITH_RELEASE_DIGEST` pada `job-migrate.yaml`, `job-seed.yaml`, da
    kubectl apply -f deployment.yaml
    kubectl -n folksart-be rollout status deployment/folksart-be-backend --timeout=180s
    ```
-6. **Publikasikan HTTPS Ingress** *(setelah `IngressClass` dan penerbit TLS/Let's Encrypt aktif di cluster K3s)*:
+6. **Opsional/KYC Upload — Aktifkan ClamAV (`clamd`) di K3s** *(diperlukan untuk `POST /users/:id/kyc/upload-url`)*:
+   - Pastikan sisa RAM node cluster mencukupi (**1.25–2 GiB** untuk profil demo/staging; manifest memakai signature DB bawaan `clamav/clamav:1.4` dengan `CLAMAV_NO_FRESHCLAMD=true` sehingga tidak ada lonjakan reload ganda. Untuk produksi, aktifkan kembali `freshclam` + PVC `/var/lib/clamav` dan set `ConcurrentDatabaseReload no` atau limit `4Gi`).
+   - Terapkan manifest [`clamav.yaml`](./clamav.yaml) yang berisi Deployment `folksart-clamav`, Service `folksart-clamav:3310`, dan `NetworkPolicy` khusus dari pod backend:
+     ```bash
+     kubectl apply -f clamav.yaml
+     kubectl -n folksart-be rollout status deployment/folksart-clamav --timeout=300s
+     ```
+   - Perbarui [`configmap.yaml`](./configmap.yaml) dengan `CLAMAV_ADDR: "folksart-clamav.folksart-be.svc.cluster.local:3310"`, lalu `kubectl apply -f configmap.yaml` dan `kubectl -n folksart-be rollout restart deployment/folksart-be-backend`.
+   - Jika memakai migrasi `000009` (biodata KTP/NIK terenkripsi + 8 jenis `docType`), pastikan `job-migrate.yaml` sudah dijalankan sebelum traffic masuk.
+7. **Publikasikan HTTPS Ingress** *(setelah `IngressClass` dan penerbit TLS/Let's Encrypt aktif di cluster K3s)*:
    Perbarui `ingressClassName`, host `api.REPLACE_WITH_DOMAIN`, dan issuer di [`ingress.yaml`](./ingress.yaml), lalu:
    ```bash
    kubectl apply -f ingress.yaml
