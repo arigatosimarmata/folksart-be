@@ -123,7 +123,7 @@ Ganti `REPLACE_WITH_RELEASE_DIGEST` pada `job-migrate.yaml`, `job-seed.yaml`, da
    kubectl -n folksart-be rollout status deployment/folksart-be-backend --timeout=180s
    ```
 6. **Opsional/KYC Upload — Aktifkan ClamAV (`clamd`) di K3s** *(diperlukan untuk `POST /users/:id/kyc/upload-url`)*:
-   - Pastikan sisa RAM node cluster mencukupi (**1.5–2.5 GiB** untuk signature database ClamAV).
+   - Pastikan sisa RAM node cluster mencukupi (**1.25–2 GiB** untuk profil demo/staging; manifest memakai signature DB bawaan `clamav/clamav:1.4` dengan `CLAMAV_NO_FRESHCLAMD=true` sehingga tidak ada lonjakan reload ganda. Untuk produksi, aktifkan kembali `freshclam` + PVC `/var/lib/clamav` dan set `ConcurrentDatabaseReload no` atau limit `4Gi`).
    - Terapkan manifest [`clamav.yaml`](./clamav.yaml) yang berisi Deployment `folksart-clamav`, Service `folksart-clamav:3310`, dan `NetworkPolicy` khusus dari pod backend:
      ```bash
      kubectl apply -f clamav.yaml
