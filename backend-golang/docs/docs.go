@@ -22,18 +22,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "List access requests within the caller tenant optionally filtered by status",
+                "description": "List JIT access requests in caller tenant optionally filtered by status",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "Access Requests (IGA)"
+                    "Access Requests"
                 ],
                 "summary": "List JIT access requests",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Filter by request status",
+                        "description": "Filter status (pending, approved, rejected, expired, revoked)",
                         "name": "status",
                         "in": "query"
                     }
@@ -68,7 +68,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Create a time-bound privilege elevation request within the authenticated caller tenant",
+                "description": "Request temporary JIT elevated role membership in the active tenant",
                 "consumes": [
                     "application/json"
                 ],
@@ -76,7 +76,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Access Requests (IGA)"
+                    "Access Requests"
                 ],
                 "summary": "Submit JIT access request",
                 "parameters": [
@@ -125,7 +125,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Approve a pending access request and provision temporary JIT role assignment atomically",
+                "description": "Approve a pending JIT access request (Step-Up MFA required for privileged L2 roles)",
                 "consumes": [
                     "application/json"
                 ],
@@ -133,7 +133,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Access Requests (IGA)"
+                    "Access Requests"
                 ],
                 "summary": "Approve JIT access request",
                 "parameters": [
@@ -183,14 +183,14 @@ const docTemplate = `{
                 }
             }
         },
-        "/access-requests/{id}/reject": {
-            "post": {
+        "/access-requests/{id}/delegate": {
+            "patch": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
                 ],
-                "description": "Reject a pending access request with justification",
+                "description": "Assign a delegate approver for a pending JIT access request",
                 "consumes": [
                     "application/json"
                 ],
@@ -198,7 +198,65 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Access Requests (IGA)"
+                    "Access Requests"
+                ],
+                "summary": "Delegate JIT access request approver",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Access Request ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Delegate approver payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.DelegateAccessRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httputil.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.AccessRequestResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/access-requests/{id}/reject": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Reject a pending JIT access request",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Access Requests"
                 ],
                 "summary": "Reject JIT access request",
                 "parameters": [
@@ -243,6 +301,166 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    }
+                }
+            }
+        },
+        "/access-reviews": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List periodic IGA access review campaigns in caller tenant (requires iga:review:manage or iga:review:certify)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "List access review campaigns",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Create an IGA access review campaign for tenant memberships",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "Create access review campaign",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/access-reviews/{id}/certify": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Record reviewer decision on a campaign item (certify or revoke)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "Certify or revoke access review item",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Access Review Campaign ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/account/close": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Close authenticated customer account with Step-Up MFA \u003c 5m and cryptographic DEK erasure",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Account"
+                ],
+                "summary": "Self-close account and erase personal DEK",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/account/closure-eligibility": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Verify cooling-off status and ArthaPay balance/transaction eligibility (allowed without ArthaPay when user has no wallet_ref)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Account"
+                ],
+                "summary": "Check account self-closure eligibility",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
                         }
                     }
                 }
@@ -616,6 +834,56 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/mfa/methods": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Return TOTP, WebAuthn passkeys, and remaining recovery codes for the authenticated user",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth \u0026 Sessions"
+                ],
+                "summary": "List registered MFA methods",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/mfa/recovery-codes": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Issue single-use recovery codes (requires Step-Up MFA \u003c 5m and no active cooling-off)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth \u0026 Sessions"
+                ],
+                "summary": "Generate single-use MFA recovery codes",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/mfa/verify": {
             "post": {
                 "security": [
@@ -643,6 +911,168 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/dto.VerifyTOTPRequest"
                         }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/mfa/webauthn/authenticate/begin": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Generate FIDO2/WebAuthn assertion challenge for step-up authentication",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth \u0026 Sessions"
+                ],
+                "summary": "Begin WebAuthn passkey assertion",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/mfa/webauthn/authenticate/finish": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Verify WebAuthn assertion and refresh session MFA verification timestamp",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth \u0026 Sessions"
+                ],
+                "summary": "Finish WebAuthn passkey assertion",
+                "parameters": [
+                    {
+                        "description": "WebAuthn assertion finish",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.WebAuthnAssertFinishRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/mfa/webauthn/register/begin": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Start FIDO2/WebAuthn passkey registration challenge (requires Step-Up MFA)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth \u0026 Sessions"
+                ],
+                "summary": "Begin WebAuthn passkey registration",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/mfa/webauthn/register/finish": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Complete FIDO2/WebAuthn passkey registration using signed clientDataJSON \u0026 public key",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth \u0026 Sessions"
+                ],
+                "summary": "Finish WebAuthn passkey registration",
+                "parameters": [
+                    {
+                        "description": "WebAuthn registration finish",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.WebAuthnRegisterFinishRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/mfa/webauthn/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Delete a registered WebAuthn credential (requires Step-Up MFA)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth \u0026 Sessions"
+                ],
+                "summary": "Remove registered WebAuthn passkey",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Passkey Method ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
                     }
                 ],
                 "responses": {
@@ -953,18 +1383,18 @@ const docTemplate = `{
         },
         "/auth/sso/{provider}/authorize": {
             "get": {
-                "description": "Generate PKCE authorization URL for an external OIDC provider",
+                "description": "Generate authorization URL for configured tenant OIDC/SAML IdP provider",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "Workforce SSO"
+                    "Auth \u0026 Sessions"
                 ],
-                "summary": "Start Workforce OIDC SSO",
+                "summary": "Start Workforce SSO (OIDC / SAML)",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "IDP provider alias",
+                        "description": "IdP Provider Alias",
                         "name": "provider",
                         "in": "path",
                         "required": true
@@ -973,12 +1403,19 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Tenant slug",
                         "name": "tenant",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "OIDC callback URL",
+                        "name": "redirect_uri",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Callback redirect URI",
-                        "name": "redirect_uri",
+                        "description": "SAML ACS URL",
+                        "name": "saml_acs_url",
                         "in": "query"
                     }
                 ],
@@ -986,20 +1423,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/httputil.Response"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "type": "object",
-                                            "additionalProperties": true
-                                        }
-                                    }
-                                }
-                            ]
+                            "$ref": "#/definitions/httputil.Response"
                         }
                     }
                 }
@@ -1007,7 +1431,7 @@ const docTemplate = `{
         },
         "/auth/sso/{provider}/callback": {
             "post": {
-                "description": "Exchange authorization code and PKCE state for internal opaque session tokens",
+                "description": "Exchange OIDC code or SAML assertion into opaque session tokens",
                 "consumes": [
                     "application/json"
                 ],
@@ -1015,31 +1439,33 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Workforce SSO"
+                    "Auth \u0026 Sessions"
                 ],
-                "summary": "Complete Workforce OIDC SSO",
+                "summary": "Complete Workforce SSO callback",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "IDP provider alias",
+                        "description": "IdP Provider Alias",
                         "name": "provider",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Device identifier",
-                        "name": "X-Device-Id",
-                        "in": "header"
+                        "description": "Tenant slug",
+                        "name": "tenant",
+                        "in": "query",
+                        "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Tenant slug",
-                        "name": "tenant",
-                        "in": "query"
+                        "description": "Device ID",
+                        "name": "X-Device-Id",
+                        "in": "header",
+                        "required": true
                     },
                     {
-                        "description": "SSO callback payload",
+                        "description": "OIDC or SAML callback payload",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1066,11 +1492,117 @@ const docTemplate = `{
                                 }
                             ]
                         }
+                    }
+                }
+            }
+        },
+        "/auth/sso/{provider}/saml/metadata": {
+            "get": {
+                "description": "Return SAML 2.0 SP metadata XML for tenant IdP configuration",
+                "produces": [
+                    "application/xml"
+                ],
+                "tags": [
+                    "Auth \u0026 Sessions"
+                ],
+                "summary": "Get SAML 2.0 Service Provider metadata XML",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "IdP Provider Alias",
+                        "name": "provider",
+                        "in": "path",
+                        "required": true
                     },
-                    "401": {
-                        "description": "Unauthorized",
+                    {
+                        "type": "string",
+                        "description": "Tenant slug",
+                        "name": "tenant",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Assertion Consumer Service URL",
+                        "name": "acs_url",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "XML Metadata",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/documents/{doc_id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Issue a 60s signed download URL for clean KYC documents with PII access audit logging",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "KYC"
+                ],
+                "summary": "Request signed KYC document download URL",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "KYC Document ID",
+                        "name": "doc_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/documents/{doc_id}/content": {
+            "get": {
+                "description": "Validate signed 60s download token and stream decrypted clean KYC document bytes",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "KYC"
+                ],
+                "summary": "Download decrypted clean KYC document bytes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "KYC Document ID",
+                        "name": "doc_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signed download token",
+                        "name": "token",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
                         }
                     }
                 }
@@ -1511,6 +2043,98 @@ const docTemplate = `{
                                             "type": "object",
                                             "additionalProperties": {
                                                 "type": "string"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/kyc/quarantine-upload/{token}": {
+            "put": {
+                "description": "Receive raw image/PDF bytes for a signed 2m upload token, verify SHA-256 + magic bytes + ClamAV scan, and encrypt to clean storage",
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "KYC"
+                ],
+                "summary": "Upload KYC binary document to quarantine",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Signed quarantine upload token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/kyc/verifications": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List tenant-scoped KYC verifications filtered by status for reviewers (without bulk PII decryption)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "KYC"
+                ],
+                "summary": "List tenant KYC verifications queue",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Filter status (Pending, Verified, Failed, Suspicious, Rejected_Infected)",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number (default 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 20, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httputil.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/dto.KYCStatusResponse"
                                             }
                                         }
                                     }
@@ -2002,6 +2626,43 @@ const docTemplate = `{
                 }
             }
         },
+        "/policies/{id}/validate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Validate CEL expression compilation and simulate enforcement decision",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Policies"
+                ],
+                "summary": "Validate compiled CEL policy (dry-run)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Policy ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/reports/access-summary": {
             "get": {
                 "security": [
@@ -2408,6 +3069,180 @@ const docTemplate = `{
                 }
             }
         },
+        "/scim/v2/Users": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List workforce users via SCIM 2.0 protocol (served at root /scim/v2/Users; requires scoped SCIM Bearer + IP allowlist)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SCIM"
+                ],
+                "summary": "SCIM 2.0 list tenant users",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "1-based start index",
+                        "name": "startIndex",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size",
+                        "name": "count",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Create/provision a workforce user via SCIM 2.0 (served at root /scim/v2/Users)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SCIM"
+                ],
+                "summary": "SCIM 2.0 provision workforce user",
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/scim/v2/Users/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieve a workforce user via SCIM 2.0 (served at root /scim/v2/Users/{id})",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SCIM"
+                ],
+                "summary": "SCIM 2.0 get tenant user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Update user displayName, department, or active state via SCIM 2.0 (served at root /scim/v2/Users/{id})",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SCIM"
+                ],
+                "summary": "SCIM 2.0 replace workforce user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Apply SCIM 2.0 PATCH operations (e.g. active=false deprovisioning) (served at root /scim/v2/Users/{id})",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SCIM"
+                ],
+                "summary": "SCIM 2.0 patch or deactivate workforce user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/sessions": {
             "get": {
                 "security": [
@@ -2470,6 +3305,276 @@ const docTemplate = `{
                         "name": "session_id",
                         "in": "path",
                         "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/sod-rules": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List active and inactive SoD rules in caller tenant",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "List Separation of Duties (SoD) rules",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Create a Separation of Duties conflicting role-pair rule",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "Create SoD rule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/sod-rules/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Delete an SoD rule from caller tenant",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "Delete SoD rule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "SoD Rule ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Update enforcement mode, reason, or active flag of an SoD rule",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "Update SoD rule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "SoD Rule ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/support/recovery-requests": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List 4-eyes support account recovery requests in caller tenant (requires support:recovery:initiate or approve)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "List support account recovery requests",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Create a maker-initiated support recovery request with KYC evidence reference",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "Initiate 4-eyes support account recovery",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/support/recovery-requests/{id}/approve": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Checker approves recovery (SOD-01 + Step-Up MFA \u003c 5m), resets auth factors, revokes sessions, and triggers 24h cooling-off",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "Approve support account recovery (2nd Checker)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Recovery Request ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/support/recovery-requests/{id}/reject": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Reject a pending support account recovery request",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Governance"
+                ],
+                "summary": "Reject support account recovery",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Recovery Request ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -2785,6 +3890,120 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    }
+                }
+            }
+        },
+        "/tenants/{tid}/kill-switch": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List pending and executed 4-eyes kill-switch requests for a tenant",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tenants"
+                ],
+                "summary": "List tenant kill-switch requests",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Initiate a 4-eyes tenant kill-switch (or execute directly in emergency mode with Step-Up MFA \u003c 5m)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tenants"
+                ],
+                "summary": "Initiate or execute tenant kill-switch (4-eyes)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/tenants/{tid}/scim-config": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Generate a rotatable scoped SCIM bearer token and optional IP allowlist for a tenant",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tenants"
+                ],
+                "summary": "Configure or rotate tenant SCIM 2.0 token",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "SCIM configuration",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/dto.UpsertSCIMConfigRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
                         }
                     }
                 }
@@ -3371,6 +4590,283 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/users/{id}/kyc/check": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Execute 2nd-checker decision on high-risk KYC (SOD-02 + Step-Up MFA \u003c 5m)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "KYC"
+                ],
+                "summary": "High-risk KYC 2nd-checker decision",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Target User ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "description": "2nd-checker decision",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.KYCCheckerDecisionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httputil.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.KYCStatusResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}/kyc/escalate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Flag a pending KYC submission as high-risk for mandatory 2nd-checker decision",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "KYC"
+                ],
+                "summary": "Escalate KYC verification to high-risk 2nd checker",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Target User ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Escalation note",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/dto.KYCEscalateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httputil.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.KYCStatusResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}/kyc/profile": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Validate NIK/NPWP and biodata, blind-index NIK, encrypt payload with KMS envelope DEK, and record KYC consent",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "KYC"
+                ],
+                "summary": "Submit or update KTP / identity biodata for KYC",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "description": "KTP and identity biodata payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.KYCIdentityUpsertRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httputil.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.KYCStatusResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}/kyc/upload-url": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Register pending KYC document metadata and issue a 2-minute signed quarantine PUT URL",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "KYC"
+                ],
+                "summary": "Request presigned KYC quarantine upload URL",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "KYC document upload request (docType: KTP, PASSPORT, SELFIE, SELFIE_WITH_KTP, NPWP, SIM, KK, OTHER)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.KYCUploadURLRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhooks/arthapay": {
+            "post": {
+                "description": "Verify HMAC-SHA256 signature, ±5m timestamp window, and event idempotency from ArthaPay",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Account"
+                ],
+                "summary": "Receive signed ArthaPay wallet webhook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "HMAC-SHA256 signature",
+                        "name": "X-ArthaPay-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Unix timestamp seconds",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Unique webhook event ID",
+                        "name": "X-Event-Id",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Response"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -3423,10 +4919,45 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.AccessRequestApprovalDTO": {
+            "type": "object",
+            "properties": {
+                "approverId": {
+                    "type": "string"
+                },
+                "approverName": {
+                    "type": "string"
+                },
+                "decision": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "reviewedAt": {
+                    "type": "string"
+                },
+                "stepName": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.AccessRequestResponse": {
             "type": "object",
             "properties": {
+                "approvals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.AccessRequestApprovalDTO"
+                    }
+                },
                 "currentStep": {
+                    "type": "string"
+                },
+                "delegateApproverId": {
                     "type": "string"
                 },
                 "durationHours": {
@@ -3585,8 +5116,14 @@ const docTemplate = `{
                 "roleId"
             ],
             "properties": {
+                "delegateApproverId": {
+                    "type": "string"
+                },
                 "durationHours": {
                     "type": "integer"
+                },
+                "multiStage": {
+                    "type": "boolean"
                 },
                 "reason": {
                     "type": "string"
@@ -3648,6 +5185,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "effect": {
+                    "type": "string"
+                },
+                "enforcementMode": {
                     "type": "string"
                 },
                 "isActive": {
@@ -3725,6 +5265,79 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.CurrentUserResponse": {
+            "type": "object",
+            "properties": {
+                "actorType": {
+                    "type": "string"
+                },
+                "coolingOffUntil": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "department": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isVerified": {
+                    "type": "boolean"
+                },
+                "kycStatus": {
+                    "type": "string"
+                },
+                "mfaEnabled": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "riskScore": {
+                    "type": "integer"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "scopes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "userType": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                },
+                "walletRef": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.DelegateAccessRequest": {
+            "type": "object",
+            "required": [
+                "delegateApproverId"
+            ],
+            "properties": {
+                "delegateApproverId": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.EnrollUserRequest": {
             "type": "object",
             "required": [
@@ -3788,6 +5401,20 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.KYCCheckerDecisionRequest": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "note": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.KYCDocumentDTO": {
             "type": "object",
             "properties": {
@@ -3820,6 +5447,84 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.KYCEscalateRequest": {
+            "type": "object",
+            "properties": {
+                "note": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.KYCIdentityProfileDTO": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "birthDate": {
+                    "type": "string"
+                },
+                "birthPlace": {
+                    "type": "string"
+                },
+                "fullName": {
+                    "type": "string"
+                },
+                "gender": {
+                    "type": "string"
+                },
+                "nationality": {
+                    "type": "string"
+                },
+                "nik": {
+                    "type": "string"
+                },
+                "npwp": {
+                    "type": "string"
+                },
+                "occupation": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.KYCIdentityUpsertRequest": {
+            "type": "object",
+            "properties": {
+                "acceptKycConsent": {
+                    "type": "boolean"
+                },
+                "address": {
+                    "type": "string"
+                },
+                "birthDate": {
+                    "type": "string"
+                },
+                "birthPlace": {
+                    "type": "string"
+                },
+                "consentVersion": {
+                    "type": "string"
+                },
+                "fullName": {
+                    "type": "string"
+                },
+                "gender": {
+                    "type": "string"
+                },
+                "nationality": {
+                    "type": "string"
+                },
+                "nik": {
+                    "type": "string"
+                },
+                "npwp": {
+                    "type": "string"
+                },
+                "occupation": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.KYCReviewRequest": {
             "type": "object",
             "required": [
@@ -3840,11 +5545,23 @@ const docTemplate = `{
         "dto.KYCStatusResponse": {
             "type": "object",
             "properties": {
+                "checkerId": {
+                    "type": "string"
+                },
                 "documents": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/dto.KYCDocumentDTO"
                     }
+                },
+                "hasIdentity": {
+                    "type": "boolean"
+                },
+                "identity": {
+                    "$ref": "#/definitions/dto.KYCIdentityProfileDTO"
+                },
+                "isHighRisk": {
+                    "type": "boolean"
                 },
                 "kycStatus": {
                     "type": "string"
@@ -3862,6 +5579,29 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "userId": {
+                    "type": "string"
+                },
+                "verificationId": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.KYCUploadURLRequest": {
+            "type": "object",
+            "properties": {
+                "docType": {
+                    "type": "string"
+                },
+                "fileName": {
+                    "type": "string"
+                },
+                "fileSize": {
+                    "type": "integer"
+                },
+                "mimeType": {
+                    "type": "string"
+                },
+                "sha256Hash": {
                     "type": "string"
                 }
             }
@@ -3882,6 +5622,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "password": {
+                    "type": "string"
+                },
+                "recoveryCode": {
                     "type": "string"
                 },
                 "tenantSlug": {
@@ -4014,6 +5757,9 @@ const docTemplate = `{
                 "effect": {
                     "type": "string"
                 },
+                "enforcementMode": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -4138,6 +5884,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "redirectUri": {
+                    "type": "string"
+                },
+                "relayState": {
+                    "type": "string"
+                },
+                "samlResponse": {
                     "type": "string"
                 },
                 "state": {
@@ -4345,44 +6097,42 @@ const docTemplate = `{
                 "clientSecret": {
                     "type": "string"
                 },
+                "ipAllowlist": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "issuerUrl": {
                     "type": "string"
                 },
                 "jwksUri": {
                     "type": "string"
                 },
+                "protocol": {
+                    "type": "string"
+                },
                 "providerAlias": {
+                    "type": "string"
+                },
+                "samlMetadataXml": {
                     "type": "string"
                 }
             }
         },
-        "dto.CurrentUserResponse": {
-            "allOf": [
-                {
-                    "$ref": "#/definitions/dto.UserResponse"
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "actorType": {
-                            "type": "string"
-                        },
-                        "coolingOffUntil": {
-                            "type": "string",
-                            "format": "date-time"
-                        },
-                        "mfaEnabled": {
-                            "type": "boolean"
-                        },
-                        "scopes": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        }
+        "dto.UpsertSCIMConfigRequest": {
+            "type": "object",
+            "properties": {
+                "ipAllowlist": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
                     }
+                },
+                "providerAlias": {
+                    "type": "string"
                 }
-            ]
+            }
         },
         "dto.UserResponse": {
             "type": "object",
@@ -4452,6 +6202,46 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.WebAuthnAssertFinishRequest": {
+            "type": "object",
+            "properties": {
+                "authenticatorData": {
+                    "type": "string"
+                },
+                "challengeId": {
+                    "type": "string"
+                },
+                "clientDataJson": {
+                    "type": "string"
+                },
+                "credentialId": {
+                    "type": "string"
+                },
+                "signature": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.WebAuthnRegisterFinishRequest": {
+            "type": "object",
+            "properties": {
+                "challengeId": {
+                    "type": "string"
+                },
+                "clientDataJson": {
+                    "type": "string"
+                },
+                "credentialId": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "publicKeySpki": {
                     "type": "string"
                 }
             }

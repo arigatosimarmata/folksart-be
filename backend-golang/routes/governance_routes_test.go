@@ -534,3 +534,172 @@ func TestAccessReviewsAndSupportRecoveryListRequireRBAC(t *testing.T) {
 		t.Fatalf("expected 200 for authorized support maker on GET /support/recovery-requests, got %d", st)
 	}
 }
+
+type routeKYCQueueRepo struct {
+	verifs []*domain.KYCVerification
+}
+
+func (m *routeKYCQueueRepo) GetLatestByTenantUser(_ context.Context, tenantID, userID string) (*domain.KYCVerification, error) {
+	for i := len(m.verifs) - 1; i >= 0; i-- {
+		if m.verifs[i].TenantID == tenantID && m.verifs[i].UserID == userID {
+			cp := *m.verifs[i]
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+func (m *routeKYCQueueRepo) StoreVerification(_ context.Context, kyc *domain.KYCVerification) error {
+	cp := *kyc
+	m.verifs = append(m.verifs, &cp)
+	return nil
+}
+func (m *routeKYCQueueRepo) UpdateVerificationStatusConditional(context.Context, string, string, string, string, string, string, time.Time) (bool, error) {
+	return false, nil
+}
+func (m *routeKYCQueueRepo) StoreDocument(context.Context, *domain.KYCDocument) error { return nil }
+func (m *routeKYCQueueRepo) ListDocumentsByVerificationID(context.Context, string) ([]domain.KYCDocument, error) {
+	return []domain.KYCDocument{}, nil
+}
+func (m *routeKYCQueueRepo) UpdateUserKYCStatus(context.Context, string, string) error { return nil }
+func (m *routeKYCQueueRepo) UpsertVerificationIdentity(_ context.Context, tenantID, verificationID, nikBlindIdx, identityEnc, dekRef string) error {
+	for _, v := range m.verifs {
+		if v.ID == verificationID && v.TenantID == tenantID && v.Status == "Pending" {
+			v.NIKBlindIdx = nikBlindIdx
+			v.IdentityDataEnc = identityEnc
+			v.IdentityDEKKMSRef = dekRef
+			return nil
+		}
+	}
+	return errs.ErrConflict
+}
+func (m *routeKYCQueueRepo) ExistsActiveNIKForOtherUser(_ context.Context, tenantID, nikBlindIdx, excludeUserID string) (bool, error) {
+	for _, v := range m.verifs {
+		if v.TenantID == tenantID && v.NIKBlindIdx == nikBlindIdx && v.UserID != excludeUserID && (v.Status == "Pending" || v.Status == "Verified") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+func (m *routeKYCQueueRepo) ListVerificationsByTenant(_ context.Context, tenantID, status string, limit, offset int) ([]domain.KYCVerification, int, error) {
+	out := make([]domain.KYCVerification, 0)
+	for _, v := range m.verifs {
+		if v.TenantID == tenantID && (status == "" || v.Status == status) {
+			out = append(out, *v)
+		}
+	}
+	total := len(out)
+	if offset >= len(out) {
+		return []domain.KYCVerification{}, total, nil
+	}
+	end := offset + limit
+	if end > len(out) {
+		end = len(out)
+	}
+	return out[offset:end], total, nil
+}
+
+type routeKYCUserRepo struct {
+	users map[string]*domain.IAMUser
+}
+
+func (m *routeKYCUserRepo) ListByTenant(context.Context, string) ([]domain.IAMUser, error) { return nil, nil }
+func (m *routeKYCUserRepo) GetByID(_ context.Context, id string) (*domain.IAMUser, error) {
+	return m.users[id], nil
+}
+func (m *routeKYCUserRepo) GetByIDInTenant(_ context.Context, tenantID, id string) (*domain.IAMUser, error) {
+	u := m.users[id]
+	if u != nil && u.TenantID == tenantID {
+		return u, nil
+	}
+	return nil, nil
+}
+func (m *routeKYCUserRepo) GetByEmailBlindIdx(context.Context, string) (*domain.IAMUser, error) { return nil, nil }
+func (m *routeKYCUserRepo) GetByPhoneBlindIdx(context.Context, string) (*domain.IAMUser, error) { return nil, nil }
+func (m *routeKYCUserRepo) GetByEmail(context.Context, string) (*domain.IAMUser, error)         { return nil, nil }
+func (m *routeKYCUserRepo) GetByUsername(context.Context, string) (*domain.IAMUser, error)      { return nil, nil }
+func (m *routeKYCUserRepo) List(context.Context, domain.UserFilter) ([]domain.IAMUser, int, error) {
+	return nil, 0, nil
+}
+func (m *routeKYCUserRepo) Store(context.Context, *domain.IAMUser) error  { return nil }
+func (m *routeKYCUserRepo) Update(context.Context, *domain.IAMUser) error { return nil }
+func (m *routeKYCUserRepo) Delete(context.Context, string) error          { return nil }
+func (m *routeKYCUserRepo) UpdateFailedAttempts(context.Context, string, int, *time.Time) error {
+	return nil
+}
+func (m *routeKYCUserRepo) UpdatePassword(context.Context, string, string, *time.Time) error {
+	return nil
+}
+func (m *routeKYCUserRepo) UpdateContact(context.Context, string, string, string, string, time.Time) error {
+	return nil
+}
+func (m *routeKYCUserRepo) SetMFAEnabled(context.Context, string, bool) error { return nil }
+
+func TestKYCIdentityAndQueueRoutesRBAC(t *testing.T) {
+	mrSess := miniredis.RunT(t)
+	mrAuthZ := miniredis.RunT(t)
+	sessCli := goredis.NewClient(&goredis.Options{Addr: mrSess.Addr()})
+	authzCli := goredis.NewClient(&goredis.Options{Addr: mrAuthZ.Addr()})
+	t.Cleanup(func() { _ = sessCli.Close(); _ = authzCli.Close() })
+
+	sessStore := redis.NewSessionStore(sessCli)
+	authzCache := redis.NewAuthZCache(authzCli)
+	opaqueMgr := security.NewOpaqueTokenManager("v1", "test-pepper-secret", "")
+	kms, err := security.NewLocalKMS("test-kyc-route-kms-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authZRepo := &routeMemAuthZRepo{
+		states: map[string]*domain.MemberAuthZState{
+			"ten-1:usr-cust": {
+				MembershipID: "mem-cust", TenantID: "ten-1", UserID: "usr-cust",
+				MemberVersion: 1, TenantVersion: 1, TenantStatus: "active", MembershipStatus: "active",
+				Permissions: []string{"ciam:kyc:submit", "ciam:profile:read"},
+			},
+			"ten-1:usr-rev": {
+				MembershipID: "mem-rev", TenantID: "ten-1", UserID: "usr-rev",
+				MemberVersion: 1, TenantVersion: 1, TenantStatus: "active", MembershipStatus: "active",
+				Permissions: []string{"kyc:verification:read"},
+			},
+		},
+	}
+	authZEval := usecases.NewAuthZUsecase(authZRepo, sessStore, authzCache, nil)
+	kycRepo := &routeKYCQueueRepo{}
+	userRepo := &routeKYCUserRepo{users: map[string]*domain.IAMUser{
+		"usr-cust": {ID: "usr-cust", TenantID: "ten-1", Name: "Alice", KYCStatus: "Pending"},
+	}}
+	kycUC := usecases.NewKYCUsecaseWithDeps(usecases.KYCUsecaseDeps{
+		KYCRepo:       kycRepo,
+		IdentityRepo:  kycRepo,
+		UserRepo:      userRepo,
+		AuthZRepo:     authZRepo,
+		AuthZ:         authZEval,
+		KMS:           kms,
+		BlindIndexKey: []byte("test-blind-index-key-32-bytes-min!!"),
+	})
+
+	app := fiber.New(fiber.Config{Immutable: true})
+	RegisterHandlers(app, HandlerContainer{
+		KYCHandler:     handlers.NewKYCHandler(kycUC),
+		SessionStore:   sessStore,
+		OpaqueMgr:      opaqueMgr,
+		AuthZEvaluator: authZEval,
+	})
+
+	tokCust := issueRouteTestToken(t, opaqueMgr, sessStore, "usr-cust", "ten-1", false)
+	tokRev := issueRouteTestToken(t, opaqueMgr, sessStore, "usr-rev", "ten-1", false)
+
+	if st, _ := doRouteReq(t, app, http.MethodGet, "/api/v1/kyc/verifications", tokCust, nil); st != http.StatusForbidden {
+		t.Fatalf("expected 403 for customer on GET /kyc/verifications, got %d", st)
+	}
+	if st, _ := doRouteReq(t, app, http.MethodPut, "/api/v1/users/usr-cust/kyc/profile", tokCust, map[string]any{
+		"nik":              "3171012345678901",
+		"fullName":         "Alice Route",
+		"acceptKycConsent": true,
+	}); st != http.StatusOK {
+		t.Fatalf("expected 200 on PUT /users/:id/kyc/profile, got %d", st)
+	}
+	if st, _ := doRouteReq(t, app, http.MethodGet, "/api/v1/kyc/verifications?status=Pending", tokRev, nil); st != http.StatusOK {
+		t.Fatalf("expected 200 for reviewer on GET /kyc/verifications, got %d", st)
+	}
+}

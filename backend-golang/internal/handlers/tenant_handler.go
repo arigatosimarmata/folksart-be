@@ -193,6 +193,17 @@ func (h *TenantHandler) UpsertOIDCProvider(c *fiber.Ctx) error {
 	}, nil)
 }
 
+// UpsertSCIMConfig godoc
+// @Summary Configure or rotate tenant SCIM 2.0 token
+// @Description Generate a rotatable scoped SCIM bearer token and optional IP allowlist for a tenant
+// @Tags Tenants
+// @Accept json
+// @Produce json
+// @Param tid path string true "Tenant ID"
+// @Param request body dto.UpsertSCIMConfigRequest false "SCIM configuration"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /tenants/{tid}/scim-config [put]
 func (h *TenantHandler) UpsertSCIMConfig(c *fiber.Ctx) error {
 	var req dto.UpsertSCIMConfigRequest
 	if len(c.Body()) > 0 {
@@ -211,6 +222,15 @@ func (h *TenantHandler) UpsertSCIMConfig(c *fiber.Ctx) error {
 	}, nil)
 }
 
+// ListKillSwitch godoc
+// @Summary List tenant kill-switch requests
+// @Description List pending and executed 4-eyes kill-switch requests for a tenant
+// @Tags Tenants
+// @Produce json
+// @Param tid path string true "Tenant ID"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /tenants/{tid}/kill-switch [get]
 func (h *TenantHandler) ListKillSwitch(c *fiber.Ctx) error {
 	list, err := h.uc.ListKillSwitchRequests(c.UserContext(), c.Params("tid"))
 	if err != nil {
@@ -239,6 +259,16 @@ func (h *TenantHandler) ListKillSwitch(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Kill-switch requests", out, nil)
 }
 
+// KillSwitch godoc
+// @Summary Initiate or execute tenant kill-switch (4-eyes)
+// @Description Initiate a 4-eyes tenant kill-switch (or execute directly in emergency mode with Step-Up MFA < 5m)
+// @Tags Tenants
+// @Accept json
+// @Produce json
+// @Param tid path string true "Tenant ID"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /tenants/{tid}/kill-switch [post]
 func (h *TenantHandler) KillSwitch(c *fiber.Ctx) error {
 	var req struct {
 		Scope            string `json:"scope"`

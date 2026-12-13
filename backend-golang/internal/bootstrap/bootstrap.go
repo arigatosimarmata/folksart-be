@@ -240,20 +240,23 @@ func New(ctx context.Context, cfg config.Config, appLogger *logger.Logger) (*App
 	reviewUsecase := usecases.NewAccessReviewUsecase(reviewRepo, roleRepo, authZRepo, idemRepo, auditRepo, epochPub, uow)
 	recUsecase := usecases.NewSupportRecoveryUsecase(recRepo, userRepo, roleRepo, authZRepo, sessionRepo, sessionStore, idemRepo, auditRepo, uow)
 	kycUsecase := usecases.NewKYCUsecaseWithDeps(usecases.KYCUsecaseDeps{
-		KYCRepo:    kycRepo,
-		DocRepo:    kycRepo.(domain.KYCDocumentTransferRepository),
-		UserRepo:   userRepo,
-		RoleRepo:   roleRepo,
-		AuthZRepo:  authZRepo,
-		AuthZ:      authZUsecase,
-		IdemRepo:   idemRepo,
-		UoW:        uow,
-		Storage:    kycStore,
-		Scanner:    avScanner,
-		KMS:        kms,
-		AuditRepo:  auditRepo,
-		NotifRepo:  notifRepo,
-		SigningKey: []byte(cfg.Security.KMSMasterKey),
+		KYCRepo:       kycRepo,
+		DocRepo:       kycRepo.(domain.KYCDocumentTransferRepository),
+		IdentityRepo:  kycRepo.(domain.KYCIdentityAndQueueRepository),
+		UserRepo:      userRepo,
+		RoleRepo:      roleRepo,
+		AuthZRepo:     authZRepo,
+		AuthZ:         authZUsecase,
+		IdemRepo:      idemRepo,
+		CredRepo:      credRepo,
+		UoW:           uow,
+		Storage:       kycStore,
+		Scanner:       avScanner,
+		KMS:           kms,
+		AuditRepo:     auditRepo,
+		NotifRepo:     notifRepo,
+		SigningKey:    []byte(cfg.Security.KMSMasterKey),
+		BlindIndexKey: blindKey,
 	})
 	mfaPhase2Usecase := usecases.NewMFAPhase2Usecase(userRepo, credRepo, sessionStore, opaqueMgr, uow)
 	accountClosureUsecase := usecases.NewAccountClosureUsecase(

@@ -12,16 +12,45 @@ type KYCDocumentDTO struct {
 	CreatedAt     string `json:"createdAt,omitempty"`
 }
 
+type KYCIdentityProfileDTO struct {
+	NIK         string `json:"nik"`
+	FullName    string `json:"fullName"`
+	BirthPlace  string `json:"birthPlace,omitempty"`
+	BirthDate   string `json:"birthDate,omitempty"`
+	Address     string `json:"address,omitempty"`
+	Gender      string `json:"gender,omitempty"`
+	Nationality string `json:"nationality,omitempty"`
+	NPWP        string `json:"npwp,omitempty"`
+	Occupation  string `json:"occupation,omitempty"`
+}
+
+type KYCIdentityUpsertRequest struct {
+	NIK              string `json:"nik"`
+	FullName         string `json:"fullName"`
+	BirthPlace       string `json:"birthPlace,omitempty"`
+	BirthDate        string `json:"birthDate,omitempty"`
+	Address          string `json:"address,omitempty"`
+	Gender           string `json:"gender,omitempty"`
+	Nationality      string `json:"nationality,omitempty"`
+	NPWP             string `json:"npwp,omitempty"`
+	Occupation       string `json:"occupation,omitempty"`
+	AcceptKYCConsent bool   `json:"acceptKycConsent"`
+	ConsentVersion   string `json:"consentVersion,omitempty"`
+}
+
 type KYCStatusResponse struct {
-	UserID          string           `json:"userId"`
-	Status          string           `json:"kycStatus"`
-	IsHighRisk      bool             `json:"isHighRisk"`
-	SubmittedAt     *string          `json:"submittedAt,omitempty"`
-	ReviewedBy      *string          `json:"reviewedBy,omitempty"`
-	CheckerID       *string          `json:"checkerId,omitempty"`
-	ReviewedAt      *string          `json:"reviewedAt,omitempty"`
-	Documents       []KYCDocumentDTO `json:"documents"`
-	RejectionReason *string          `json:"rejectionReason,omitempty"`
+	VerificationID  string                  `json:"verificationId,omitempty"`
+	UserID          string                  `json:"userId"`
+	Status          string                  `json:"kycStatus"`
+	IsHighRisk      bool                    `json:"isHighRisk"`
+	HasIdentity     bool                    `json:"hasIdentity"`
+	Identity        *KYCIdentityProfileDTO  `json:"identity,omitempty"`
+	SubmittedAt     *string                 `json:"submittedAt,omitempty"`
+	ReviewedBy      *string                 `json:"reviewedBy,omitempty"`
+	CheckerID       *string                 `json:"checkerId,omitempty"`
+	ReviewedAt      *string                 `json:"reviewedAt,omitempty"`
+	Documents       []KYCDocumentDTO        `json:"documents"`
+	RejectionReason *string                 `json:"rejectionReason,omitempty"`
 }
 
 type KYCReviewRequest struct {

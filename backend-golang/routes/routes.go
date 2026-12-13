@@ -253,14 +253,17 @@ func RegisterHandlers(app *fiber.App, hc HandlerContainer) {
 
 	if hc.KYCHandler != nil {
 		protected.Get("/users/:id/kyc", hc.KYCHandler.Status)
+		protected.Put("/users/:id/kyc/profile", hc.KYCHandler.UpsertIdentity)
 		protected.Post("/users/:id/kyc", hc.KYCHandler.Submit)
 		protected.Post("/users/:id/kyc/upload-url", hc.KYCHandler.UploadToken)
 		if hc.AuthZEvaluator != nil {
+			protected.Get("/kyc/verifications", middleware.RequirePermission(hc.AuthZEvaluator, "kyc:verification:read"), hc.KYCHandler.ListVerifications)
 			protected.Patch("/users/:id/kyc", middleware.RequireSensitivePermission(hc.AuthZEvaluator, "kyc:verification:decide_l1"), hc.KYCHandler.Review)
 			protected.Post("/users/:id/kyc/escalate", middleware.RequireSensitivePermission(hc.AuthZEvaluator, "kyc:verification:decide_l1"), hc.KYCHandler.EscalateHighRisk)
 			protected.Post("/users/:id/kyc/check", middleware.RequireSensitivePermission(hc.AuthZEvaluator, "kyc:verification:decide_checker"), hc.KYCHandler.CheckHighRisk)
 			protected.Get("/documents/:doc_id", middleware.RequirePermission(hc.AuthZEvaluator, "kyc:document:download"), hc.KYCHandler.DocumentDownloadURL)
 		} else {
+			protected.Get("/kyc/verifications", hc.KYCHandler.ListVerifications)
 			protected.Patch("/users/:id/kyc", hc.KYCHandler.Review)
 			protected.Post("/users/:id/kyc/escalate", hc.KYCHandler.EscalateHighRisk)
 			protected.Post("/users/:id/kyc/check", hc.KYCHandler.CheckHighRisk)

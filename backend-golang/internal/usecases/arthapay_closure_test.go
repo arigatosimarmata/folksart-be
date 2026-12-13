@@ -232,3 +232,83 @@ func TestArthaPayWebhookAndAccountClosureDEKErasure(t *testing.T) {
 		t.Fatalf("expected immutable closure audit log preserved alongside webhook audit")
 	}
 }
+
+type unconfiguredArthaPayStub struct{}
+
+func (u *unconfiguredArthaPayStub) IsConfigured() bool                              { return false }
+func (u *unconfiguredArthaPayStub) CreateWallet(context.Context, string, string) error { return nil }
+func (u *unconfiguredArthaPayStub) ProvisionWallet(context.Context, string, string, string, string) (string, bool, error) {
+	return "", true, errors.New("not configured")
+}
+func (u *unconfiguredArthaPayStub) GetWalletStatus(context.Context, string) (bool, string, error) {
+	return false, "", errors.New("not configured")
+}
+func (u *unconfiguredArthaPayStub) CheckClosureEligibility(context.Context, string) (bool, string, error) {
+	return false, "", errors.New("ARTHAPAY_BASE_URL is not configured")
+}
+
+func TestAccountClosureWithoutArthaPayNoWalletAllowedVsWithWalletFailClosed(t *testing.T) {
+	coolingUntil := time.Now().UTC().Add(2 * time.Hour)
+	userRepo := &memLifecycleUserRepo{
+		mockUserRepo: &mockUserRepo{users: map[string]*domain.IAMUser{
+			"usr-nowallet":      {ID: "usr-nowallet", TenantID: "ten-1", Status: "Active", WalletRef: "", UserDEKKMSRef: "kms://dek-1"},
+			"usr-nowallet-cool": {ID: "usr-nowallet-cool", TenantID: "ten-1", Status: "Active", WalletRef: "", CoolingOffUntil: &coolingUntil, UserDEKKMSRef: "kms://dek-2"},
+			"usr-withwallet":    {ID: "usr-withwallet", TenantID: "ten-1", Status: "Active", WalletRef: "wallet-999", UserDEKKMSRef: "kms://dek-3"},
+		}},
+		erased: map[string]bool{},
+	}
+	authZRepo := &mockRoleAuthZRepo{
+		states: map[string]*domain.MemberAuthZState{
+			"ten-1:usr-nowallet": {
+				MembershipID: "mem-nw", TenantID: "ten-1", UserID: "usr-nowallet",
+				TenantStatus: "active", MembershipStatus: "active",
+				Permissions: []string{"ciam:account:close"},
+			},
+			"ten-1:usr-nowallet-cool": {
+				MembershipID: "mem-nwc", TenantID: "ten-1", UserID: "usr-nowallet-cool",
+				TenantStatus: "active", MembershipStatus: "active",
+				Permissions: []string{"ciam:account:close"},
+			},
+			"ten-1:usr-withwallet": {
+				MembershipID: "mem-ww", TenantID: "ten-1", UserID: "usr-withwallet",
+				TenantStatus: "active", MembershipStatus: "active",
+				Permissions: []string{"ciam:account:close"},
+			},
+		},
+	}
+	auditRepo := &mockAuditRepo{}
+	uc := NewAccountClosureUsecase(userRepo, nil, nil, authZRepo, auditRepo, &memIdemRepo{}, &unconfiguredArthaPayStub{}, &mockUnitOfWork{}, "")
+	fresh := time.Now().UTC().Add(-1 * time.Minute)
+
+	// 1. User without wallet_ref: CheckEligibility returns eligible=true, CloseAccount closes + erases DEK
+	noWalletCtx := ctxutil.WithActor(context.Background(), ctxutil.ActorContext{TenantID: "ten-1", UserID: "usr-nowallet", MFAVerifiedAt: &fresh})
+	elig, err := uc.CheckEligibility(noWalletCtx)
+	if err != nil || !elig.Eligible || elig.CoolingOffActive {
+		t.Fatalf("expected eligible=true for no-wallet user without ArthaPay, got %+v err=%v", elig, err)
+	}
+	if err := uc.CloseAccount(noWalletCtx); err != nil {
+		t.Fatalf("expected CloseAccount success for no-wallet user without ArthaPay, got %v", err)
+	}
+	if !userRepo.erased["usr-nowallet"] || userRepo.users["usr-nowallet"].Status != "Closed" {
+		t.Fatalf("expected DEK erased and user Closed")
+	}
+
+	// 2. Cooling-off still blocks no-wallet user
+	coolCtx := ctxutil.WithActor(context.Background(), ctxutil.ActorContext{TenantID: "ten-1", UserID: "usr-nowallet-cool", MFAVerifiedAt: &fresh})
+	eligCool, err := uc.CheckEligibility(coolCtx)
+	if err != nil || eligCool.Eligible || !eligCool.CoolingOffActive {
+		t.Fatalf("expected coolingOff to block no-wallet closure eligibility, got %+v err=%v", eligCool, err)
+	}
+	if err := uc.CloseAccount(coolCtx); !errors.Is(err, errs.ErrCoolingOffActive) {
+		t.Fatalf("expected ErrCoolingOffActive, got %v", err)
+	}
+
+	// 3. User with existing wallet_ref: still fail-closed 503 when ArthaPay is unconfigured
+	walletCtx := ctxutil.WithActor(context.Background(), ctxutil.ActorContext{TenantID: "ten-1", UserID: "usr-withwallet", MFAVerifiedAt: &fresh})
+	if _, err := uc.CheckEligibility(walletCtx); !errors.Is(err, errs.ErrServiceUnavailable) {
+		t.Fatalf("expected 503 ErrServiceUnavailable for user with wallet_ref, got %v", err)
+	}
+	if err := uc.CloseAccount(walletCtx); !errors.Is(err, errs.ErrServiceUnavailable) {
+		t.Fatalf("expected 503 ErrServiceUnavailable on CloseAccount with wallet_ref, got %v", err)
+	}
+}

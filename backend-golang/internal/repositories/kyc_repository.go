@@ -5,13 +5,15 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
+	"folksart-be/backend-golang/errs"
 	"folksart-be/backend-golang/internal/domain"
 )
 
 const (
-	kycVerifColumns = "id, tenant_id, user_id, status, confidence_score, is_high_risk, reviewer_id, checker_id, reviewer_note, submitted_at, reviewed_at"
+	kycVerifColumns = "id, tenant_id, user_id, status, confidence_score, is_high_risk, nik_blind_idx, identity_data_enc, identity_dek_kms_ref, reviewer_id, checker_id, reviewer_note, submitted_at, reviewed_at"
 	kycDocColumns   = "id, verification_id, doc_type, bucket_stage, s3_key, file_name, mime_type, file_size, sha256_hash, dek_kms_ref, created_at"
 )
 
@@ -28,11 +30,13 @@ func (r *mysqlKYCRepository) GetLatestByTenantUser(ctx context.Context, tenantID
 	exec := getTxOrDB(ctx, r.db)
 	query := fmt.Sprintf("SELECT %s FROM kyc_verifications WHERE tenant_id = ? AND user_id = ? ORDER BY submitted_at DESC LIMIT 1", kycVerifColumns)
 	var kyc domain.KYCVerification
+	var nikBlindIdx, identityDataEnc, identityDEKRef sql.NullString
 	var reviewerID, checkerID, reviewerNote sql.NullString
 	var reviewedAt sql.NullTime
 
 	err := exec.QueryRowContext(ctx, query, tenantID, userID).Scan(
 		&kyc.ID, &kyc.TenantID, &kyc.UserID, &kyc.Status, &kyc.ConfidenceScore, &kyc.IsHighRisk,
+		&nikBlindIdx, &identityDataEnc, &identityDEKRef,
 		&reviewerID, &checkerID, &reviewerNote, &kyc.SubmittedAt, &reviewedAt,
 	)
 	if err == sql.ErrNoRows {
@@ -41,6 +45,9 @@ func (r *mysqlKYCRepository) GetLatestByTenantUser(ctx context.Context, tenantID
 	if err != nil {
 		return nil, fmt.Errorf("failed to get KYC verification: %w", err)
 	}
+	kyc.NIKBlindIdx = nikBlindIdx.String
+	kyc.IdentityDataEnc = identityDataEnc.String
+	kyc.IdentityDEKKMSRef = identityDEKRef.String
 
 	if reviewerID.Valid {
 		kyc.ReviewerID = &reviewerID.String
@@ -65,17 +72,25 @@ func (r *mysqlKYCRepository) GetLatestByTenantUser(ctx context.Context, tenantID
 
 func (r *mysqlKYCRepository) StoreVerification(ctx context.Context, kyc *domain.KYCVerification) error {
 	log.Printf("[ALERT QUERY] INSERT into kyc_verifications for tenant: %s user: %s (KYC ID: %s)", kyc.TenantID, kyc.UserID, kyc.ID)
-	query := `INSERT INTO kyc_verifications (id, tenant_id, user_id, status, confidence_score, is_high_risk, reviewer_id, checker_id, reviewer_note, submitted_at, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	query := `INSERT INTO kyc_verifications (id, tenant_id, user_id, status, confidence_score, is_high_risk, nik_blind_idx, identity_data_enc, identity_dek_kms_ref, reviewer_id, checker_id, reviewer_note, submitted_at, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	exec := getTxOrDB(ctx, r.db)
 	_, err := exec.ExecContext(ctx, query,
 		kyc.ID, kyc.TenantID, kyc.UserID, kyc.Status, kyc.ConfidenceScore, kyc.IsHighRisk,
+		nullableString(kyc.NIKBlindIdx), nullableString(kyc.IdentityDataEnc), nullableString(kyc.IdentityDEKKMSRef),
 		kyc.ReviewerID, kyc.CheckerID, kyc.ReviewerNote, kyc.SubmittedAt.UTC(), kyc.ReviewedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to store KYC verification: %w", err)
 	}
 	return nil
+}
+
+func nullableString(v string) sql.NullString {
+	if strings.TrimSpace(v) == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: v, Valid: true}
 }
 
 func (r *mysqlKYCRepository) UpdateVerificationStatusConditional(
@@ -159,18 +174,18 @@ func (r *mysqlKYCRepository) GetDocumentByID(ctx context.Context, docID string) 
 	exec := getTxOrDB(ctx, r.db)
 	var doc domain.KYCDocument
 	var kyc domain.KYCVerification
-	var dekRef, reviewerID, checkerID, reviewerNote sql.NullString
+	var dekRef, nikBlindIdx, identityDataEnc, identityDEKRef, reviewerID, checkerID, reviewerNote sql.NullString
 	var reviewedAt sql.NullTime
 	err := exec.QueryRowContext(ctx, `
 		SELECT d.id, d.verification_id, d.doc_type, d.bucket_stage, d.s3_key, d.file_name, d.mime_type, d.file_size, d.sha256_hash, d.dek_kms_ref, d.created_at,
-		       v.id, v.tenant_id, v.user_id, v.status, v.confidence_score, v.is_high_risk, v.reviewer_id, v.checker_id, v.reviewer_note, v.submitted_at, v.reviewed_at
+		       v.id, v.tenant_id, v.user_id, v.status, v.confidence_score, v.is_high_risk, v.nik_blind_idx, v.identity_data_enc, v.identity_dek_kms_ref, v.reviewer_id, v.checker_id, v.reviewer_note, v.submitted_at, v.reviewed_at
 		FROM kyc_documents d
 		INNER JOIN kyc_verifications v ON v.id = d.verification_id
 		WHERE d.id = ?
 		LIMIT 1
 	`, docID).Scan(
 		&doc.ID, &doc.VerificationID, &doc.DocType, &doc.BucketStage, &doc.S3Key, &doc.FileName, &doc.MimeType, &doc.FileSize, &doc.SHA256Hash, &dekRef, &doc.CreatedAt,
-		&kyc.ID, &kyc.TenantID, &kyc.UserID, &kyc.Status, &kyc.ConfidenceScore, &kyc.IsHighRisk, &reviewerID, &checkerID, &reviewerNote, &kyc.SubmittedAt, &reviewedAt,
+		&kyc.ID, &kyc.TenantID, &kyc.UserID, &kyc.Status, &kyc.ConfidenceScore, &kyc.IsHighRisk, &nikBlindIdx, &identityDataEnc, &identityDEKRef, &reviewerID, &checkerID, &reviewerNote, &kyc.SubmittedAt, &reviewedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil, nil
@@ -179,6 +194,9 @@ func (r *mysqlKYCRepository) GetDocumentByID(ctx context.Context, docID string) 
 		return nil, nil, fmt.Errorf("get kyc document: %w", err)
 	}
 	doc.DEKKMSRef = dekRef.String
+	kyc.NIKBlindIdx = nikBlindIdx.String
+	kyc.IdentityDataEnc = identityDataEnc.String
+	kyc.IdentityDEKKMSRef = identityDEKRef.String
 	if reviewerID.Valid {
 		kyc.ReviewerID = &reviewerID.String
 	}
@@ -232,4 +250,112 @@ func (r *mysqlKYCRepository) ApproveHighRiskByChecker(ctx context.Context, tenan
 	}
 	affected, err := res.RowsAffected()
 	return affected == 1, err
+}
+
+func (r *mysqlKYCRepository) UpsertVerificationIdentity(
+	ctx context.Context,
+	tenantID, verificationID, nikBlindIdx, identityEnc, dekRef string,
+) error {
+	log.Printf("[ALERT QUERY] UPDATE kyc_verifications identity_data_enc id=%s tenant=%s", verificationID, tenantID)
+	res, err := getTxOrDB(ctx, r.db).ExecContext(ctx, `
+		UPDATE kyc_verifications
+		SET nik_blind_idx = ?, identity_data_enc = ?, identity_dek_kms_ref = ?
+		WHERE id = ? AND tenant_id = ? AND status = 'Pending'
+	`, nikBlindIdx, identityEnc, dekRef, verificationID, tenantID)
+	if err != nil {
+		return fmt.Errorf("update kyc identity: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read kyc identity rows affected: %w", err)
+	}
+	if affected == 0 {
+		return fmt.Errorf("%w: KYC verification is not pending", errs.ErrConflict)
+	}
+	return nil
+}
+
+func (r *mysqlKYCRepository) ExistsActiveNIKForOtherUser(ctx context.Context, tenantID, nikBlindIdx, excludeUserID string) (bool, error) {
+	var exists int
+	err := getTxOrDB(ctx, r.db).QueryRowContext(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM kyc_verifications
+			WHERE tenant_id = ? AND nik_blind_idx = ? AND user_id <> ? AND status IN ('Pending', 'Verified')
+		)
+	`, tenantID, nikBlindIdx, excludeUserID).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check NIK uniqueness: %w", err)
+	}
+	return exists == 1, nil
+}
+
+func (r *mysqlKYCRepository) ListVerificationsByTenant(
+	ctx context.Context,
+	tenantID, status string,
+	limit, offset int,
+) ([]domain.KYCVerification, int, error) {
+	exec := getTxOrDB(ctx, r.db)
+	args := []any{tenantID}
+	where := "WHERE tenant_id = ?"
+	if strings.TrimSpace(status) != "" {
+		where += " AND status = ?"
+		args = append(args, strings.TrimSpace(status))
+	}
+
+	var total int
+	if err := exec.QueryRowContext(ctx, "SELECT COUNT(*) FROM kyc_verifications "+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count KYC verifications: %w", err)
+	}
+
+	queryArgs := append(append([]any{}, args...), limit, offset)
+	query := fmt.Sprintf("SELECT %s FROM kyc_verifications %s ORDER BY submitted_at DESC LIMIT ? OFFSET ?", kycVerifColumns, where)
+	rows, err := exec.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list KYC verifications: %w", err)
+	}
+	defer rows.Close()
+
+	verifs := make([]domain.KYCVerification, 0)
+	for rows.Next() {
+		var kyc domain.KYCVerification
+		var nikBlindIdx, identityDataEnc, identityDEKRef, reviewerID, checkerID, reviewerNote sql.NullString
+		var reviewedAt sql.NullTime
+		if err := rows.Scan(
+			&kyc.ID, &kyc.TenantID, &kyc.UserID, &kyc.Status, &kyc.ConfidenceScore, &kyc.IsHighRisk,
+			&nikBlindIdx, &identityDataEnc, &identityDEKRef,
+			&reviewerID, &checkerID, &reviewerNote, &kyc.SubmittedAt, &reviewedAt,
+		); err != nil {
+			return nil, 0, fmt.Errorf("scan KYC verification row: %w", err)
+		}
+		kyc.NIKBlindIdx = nikBlindIdx.String
+		kyc.IdentityDataEnc = identityDataEnc.String
+		kyc.IdentityDEKKMSRef = identityDEKRef.String
+		if reviewerID.Valid {
+			kyc.ReviewerID = &reviewerID.String
+		}
+		if checkerID.Valid {
+			kyc.CheckerID = &checkerID.String
+		}
+		if reviewerNote.Valid {
+			kyc.ReviewerNote = &reviewerNote.String
+		}
+		if reviewedAt.Valid {
+			kyc.ReviewedAt = &reviewedAt.Time
+		}
+		verifs = append(verifs, kyc)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate KYC verifications: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, 0, err
+	}
+	for i := range verifs {
+		docs, err := r.ListDocumentsByVerificationID(ctx, verifs[i].ID)
+		if err != nil {
+			return nil, 0, err
+		}
+		verifs[i].Documents = docs
+	}
+	return verifs, total, nil
 }

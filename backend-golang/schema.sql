@@ -386,12 +386,16 @@ CREATE TABLE IF NOT EXISTS kyc_verifications (
     status ENUM('Pending', 'Verified', 'Failed', 'Suspicious', 'Rejected_Infected') NOT NULL DEFAULT 'Pending',
     confidence_score INT NOT NULL DEFAULT 0,
     is_high_risk TINYINT(1) NOT NULL DEFAULT 0,
+    nik_blind_idx CHAR(64) NULL,
+    identity_data_enc TEXT NULL,
+    identity_dek_kms_ref VARCHAR(255) NULL,
     reviewer_id CHAR(36) NULL,
     checker_id CHAR(36) NULL,
     reviewer_note TEXT NULL,
     submitted_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     reviewed_at DATETIME(6) NULL,
     KEY idx_kyc_tenant_user_status (tenant_id, user_id, status),
+    KEY idx_kyc_tenant_nik_blind (tenant_id, nik_blind_idx),
     CONSTRAINT fk_kyc_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
     CONSTRAINT fk_kyc_user FOREIGN KEY (user_id) REFERENCES iam_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -399,7 +403,7 @@ CREATE TABLE IF NOT EXISTS kyc_verifications (
 CREATE TABLE IF NOT EXISTS kyc_documents (
     id CHAR(36) NOT NULL PRIMARY KEY,
     verification_id CHAR(36) NOT NULL,
-    doc_type ENUM('KTP', 'PASSPORT', 'SELFIE') NOT NULL,
+    doc_type ENUM('KTP', 'PASSPORT', 'SELFIE', 'SELFIE_WITH_KTP', 'NPWP', 'SIM', 'KK', 'OTHER') NOT NULL,
     bucket_stage ENUM('quarantine', 'clean', 'deleted') NOT NULL DEFAULT 'quarantine',
     s3_key VARCHAR(255) NOT NULL,
     file_name VARCHAR(255) NOT NULL,

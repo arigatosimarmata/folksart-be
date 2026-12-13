@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: folksart-clamav
+  namespace: folksart-be
+  labels:
+    app.kubernetes.io/name: folksart-clamav
+    app.kubernetes.io/component: av-scanner
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: folksart-clamav
+      app.kubernetes.io/component: av-scanner
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: folksart-clamav
+        app.kubernetes.io/component: av-scanner
+    spec:
+      containers:
+        - name: clamav
+          image: clamav/clamav:1.4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: clamd
+              containerPort: 3310
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: clamd
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket:
+              port: clamd
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: clamd
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1536Mi
+            limits:
+              cpu: "1"
+              memory: 2560Mi
+          volumeMounts:
+            - name: clamav-db
+              mountPath: /var/lib/clamav
+            - name: clamav-tmp
+              mountPath: /tmp
+      volumes:
+        - name: clamav-db
+          emptyDir: {}
+        - name: clamav-tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: folksart-clamav
+  namespace: folksart-be
+  labels:
+    app.kubernetes.io/name: folksart-clamav
+    app.kubernetes.io/component: av-scanner
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: folksart-clamav
+    app.kubernetes.io/component: av-scanner
+  ports:
+    - name: clamd
+      port: 3310
+      targetPort: clamd
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: folksart-clamav-allow-backend
+  namespace: folksart-be
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: folksart-clamav
+      app.kubernetes.io/component: av-scanner
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: folksart-be
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: folksart-be
+              app.kubernetes.io/component: api
+      ports:
+        - protocol: TCP
+          port: 3310

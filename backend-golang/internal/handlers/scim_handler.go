@@ -36,6 +36,16 @@ func writeSCIMError(c *fiber.Ctx, err error) error {
 	})
 }
 
+// ListUsers godoc
+// @Summary SCIM 2.0 list tenant users
+// @Description List workforce users via SCIM 2.0 protocol (served at root /scim/v2/Users; requires scoped SCIM Bearer + IP allowlist)
+// @Tags SCIM
+// @Produce json
+// @Param startIndex query int false "1-based start index"
+// @Param count query int false "Page size"
+// @Success 200 {object} map[string]interface{}
+// @Security BearerAuth
+// @Router /scim/v2/Users [get]
 func (h *SCIMHandler) ListUsers(c *fiber.Ctx) error {
 	tenantID, err := h.auth(c)
 	if err != nil {
@@ -50,6 +60,15 @@ func (h *SCIMHandler) ListUsers(c *fiber.Ctx) error {
 	return c.Status(http.StatusOK).JSON(res)
 }
 
+// GetUser godoc
+// @Summary SCIM 2.0 get tenant user
+// @Description Retrieve a workforce user via SCIM 2.0 (served at root /scim/v2/Users/{id})
+// @Tags SCIM
+// @Produce json
+// @Param id path string true "User ID"
+// @Success 200 {object} map[string]interface{}
+// @Security BearerAuth
+// @Router /scim/v2/Users/{id} [get]
 func (h *SCIMHandler) GetUser(c *fiber.Ctx) error {
 	tenantID, err := h.auth(c)
 	if err != nil {
@@ -62,6 +81,15 @@ func (h *SCIMHandler) GetUser(c *fiber.Ctx) error {
 	return c.Status(http.StatusOK).JSON(res)
 }
 
+// CreateUser godoc
+// @Summary SCIM 2.0 provision workforce user
+// @Description Create/provision a workforce user via SCIM 2.0 (served at root /scim/v2/Users)
+// @Tags SCIM
+// @Accept json
+// @Produce json
+// @Success 201 {object} map[string]interface{}
+// @Security BearerAuth
+// @Router /scim/v2/Users [post]
 func (h *SCIMHandler) CreateUser(c *fiber.Ctx) error {
 	tenantID, err := h.auth(c)
 	if err != nil {
@@ -95,6 +123,16 @@ func (h *SCIMHandler) CreateUser(c *fiber.Ctx) error {
 	return c.Status(http.StatusCreated).JSON(res)
 }
 
+// UpdateUser godoc
+// @Summary SCIM 2.0 replace workforce user
+// @Description Update user displayName, department, or active state via SCIM 2.0 (served at root /scim/v2/Users/{id})
+// @Tags SCIM
+// @Accept json
+// @Produce json
+// @Param id path string true "User ID"
+// @Success 200 {object} map[string]interface{}
+// @Security BearerAuth
+// @Router /scim/v2/Users/{id} [put]
 func (h *SCIMHandler) UpdateUser(c *fiber.Ctx) error {
 	tenantID, err := h.auth(c)
 	if err != nil {
@@ -116,6 +154,16 @@ func (h *SCIMHandler) UpdateUser(c *fiber.Ctx) error {
 	return c.Status(http.StatusOK).JSON(res)
 }
 
+// PatchUser godoc
+// @Summary SCIM 2.0 patch or deactivate workforce user
+// @Description Apply SCIM 2.0 PATCH operations (e.g. active=false deprovisioning) (served at root /scim/v2/Users/{id})
+// @Tags SCIM
+// @Accept json
+// @Produce json
+// @Param id path string true "User ID"
+// @Success 200 {object} map[string]interface{}
+// @Security BearerAuth
+// @Router /scim/v2/Users/{id} [patch]
 func (h *SCIMHandler) PatchUser(c *fiber.Ctx) error {
 	tenantID, err := h.auth(c)
 	if err != nil {

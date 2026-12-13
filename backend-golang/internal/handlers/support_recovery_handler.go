@@ -18,6 +18,14 @@ func NewSupportRecoveryHandler(uc *usecases.SupportRecoveryUsecase) *SupportReco
 	return &SupportRecoveryHandler{uc: uc}
 }
 
+// List godoc
+// @Summary List support account recovery requests
+// @Description List 4-eyes support account recovery requests in caller tenant (requires support:recovery:initiate or approve)
+// @Tags Governance
+// @Produce json
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /support/recovery-requests [get]
 func (h *SupportRecoveryHandler) List(c *fiber.Ctx) error {
 	list, err := h.uc.List(c.UserContext())
 	if err != nil {
@@ -30,6 +38,16 @@ func (h *SupportRecoveryHandler) List(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Support recovery requests", out, nil)
 }
 
+// Initiate godoc
+// @Summary Initiate 4-eyes support account recovery
+// @Description Create a maker-initiated support recovery request with KYC evidence reference
+// @Tags Governance
+// @Accept json
+// @Produce json
+// @Param Idempotency-Key header string false "Idempotency key"
+// @Success 201 {object} httputil.Response
+// @Security BearerAuth
+// @Router /support/recovery-requests [post]
 func (h *SupportRecoveryHandler) Initiate(c *fiber.Ctx) error {
 	var req struct {
 		TargetUserID string `json:"targetUserId"`
@@ -46,6 +64,16 @@ func (h *SupportRecoveryHandler) Initiate(c *fiber.Ctx) error {
 	return httputil.WriteStatusSuccessResponse(c, fiber.StatusCreated, "Support recovery initiated", mapRecovery(*res), nil)
 }
 
+// Approve godoc
+// @Summary Approve support account recovery (2nd Checker)
+// @Description Checker approves recovery (SOD-01 + Step-Up MFA < 5m), resets auth factors, revokes sessions, and triggers 24h cooling-off
+// @Tags Governance
+// @Produce json
+// @Param id path string true "Recovery Request ID"
+// @Param Idempotency-Key header string false "Idempotency key"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /support/recovery-requests/{id}/approve [post]
 func (h *SupportRecoveryHandler) Approve(c *fiber.Ctx) error {
 	res, err := h.uc.Approve(c.UserContext(), c.Params("id"), c.Get("Idempotency-Key"))
 	if err != nil {
@@ -54,6 +82,17 @@ func (h *SupportRecoveryHandler) Approve(c *fiber.Ctx) error {
 	return httputil.WriteSuccessResponse(c, "Support recovery approved", mapRecovery(*res), nil)
 }
 
+// Reject godoc
+// @Summary Reject support account recovery
+// @Description Reject a pending support account recovery request
+// @Tags Governance
+// @Accept json
+// @Produce json
+// @Param id path string true "Recovery Request ID"
+// @Param Idempotency-Key header string false "Idempotency key"
+// @Success 200 {object} httputil.Response
+// @Security BearerAuth
+// @Router /support/recovery-requests/{id}/reject [post]
 func (h *SupportRecoveryHandler) Reject(c *fiber.Ctx) error {
 	var req struct {
 		Reason string `json:"reason"`

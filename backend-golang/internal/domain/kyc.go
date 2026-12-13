@@ -25,19 +25,35 @@ func (d KYCDocument) UploadPending() bool {
 	return d.BucketStage == "quarantine" && strings.HasPrefix(d.S3Key, "quarantine/")
 }
 
+type KYCIdentityProfile struct {
+	NIK         string `json:"nik"`
+	FullName    string `json:"fullName"`
+	BirthPlace  string `json:"birthPlace,omitempty"`
+	BirthDate   string `json:"birthDate,omitempty"`
+	Address     string `json:"address,omitempty"`
+	Gender      string `json:"gender,omitempty"`
+	Nationality string `json:"nationality,omitempty"`
+	NPWP        string `json:"npwp,omitempty"`
+	Occupation  string `json:"occupation,omitempty"`
+}
+
 type KYCVerification struct {
-	ID              string
-	TenantID        string
-	UserID          string
-	Status          string // Pending, Verified, Failed, Suspicious, Rejected_Infected
-	ConfidenceScore int
-	IsHighRisk      bool
-	ReviewerID      *string
-	CheckerID       *string
-	ReviewerNote    *string
-	SubmittedAt     time.Time
-	ReviewedAt      *time.Time
-	Documents       []KYCDocument
+	ID                string
+	TenantID          string
+	UserID            string
+	Status            string // Pending, Verified, Failed, Suspicious, Rejected_Infected
+	ConfidenceScore   int
+	IsHighRisk        bool
+	NIKBlindIdx       string
+	IdentityDataEnc   string
+	IdentityDEKKMSRef string
+	Identity          *KYCIdentityProfile
+	ReviewerID        *string
+	CheckerID         *string
+	ReviewerNote      *string
+	SubmittedAt       time.Time
+	ReviewedAt        *time.Time
+	Documents         []KYCDocument
 }
 
 type KYCStatus struct {
@@ -46,6 +62,8 @@ type KYCStatus struct {
 	UserID          string
 	Status          string
 	IsHighRisk      bool
+	HasIdentity     bool
+	Identity        *KYCIdentityProfile
 	SubmittedAt     *time.Time
 	ReviewedBy      *string
 	CheckerID       *string
@@ -126,4 +144,17 @@ type KYCTransferUsecase interface {
 	DownloadCleanDocument(ctx context.Context, docID, token string) ([]byte, string, string, error)
 	EscalateHighRisk(ctx context.Context, userID, note string) (*KYCStatus, error)
 	CheckHighRiskKYC(ctx context.Context, userID, idempotencyKey, status, note string) (*KYCStatus, error)
+}
+
+// KYCIdentityAndQueueRepository persists encrypted KTP/identity biodata, NIK uniqueness checks, and tenant KYC queue queries.
+type KYCIdentityAndQueueRepository interface {
+	UpsertVerificationIdentity(ctx context.Context, tenantID, verificationID, nikBlindIdx, identityEnc, dekRef string) error
+	ExistsActiveNIKForOtherUser(ctx context.Context, tenantID, nikBlindIdx, excludeUserID string) (bool, error)
+	ListVerificationsByTenant(ctx context.Context, tenantID, status string, limit, offset int) ([]KYCVerification, int, error)
+}
+
+// KYCProfileAndQueueUsecase handles encrypted CIAM KTP/identity biodata submission and reviewer queue listing.
+type KYCProfileAndQueueUsecase interface {
+	UpsertKYCIdentity(ctx context.Context, targetUserID, idempotencyKey string, profile KYCIdentityProfile, acceptKYCConsent bool, consentVersion, ipAddress string) (*KYCStatus, error)
+	ListVerifications(ctx context.Context, status string, page, limit int) ([]KYCStatus, int, error)
 }
