@@ -226,6 +226,7 @@ func (h *AuthV1Handler) Me(c *fiber.Ctx) error {
 	}
 	out := dto.CurrentUserResponse{
 		UserResponse: toUserDTO(u),
+		Phone:        u.Phone,
 		ActorType:    actor.ActorType,
 		MFAEnabled:   u.MFAEnabled,
 		WalletRef:    u.WalletRef,

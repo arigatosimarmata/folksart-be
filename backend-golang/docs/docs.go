@@ -5298,6 +5298,9 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "phone": {
+                    "type": "string"
+                },
                 "riskScore": {
                     "type": "integer"
                 },

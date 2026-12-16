@@ -5296,6 +5296,9 @@
                 "name": {
                     "type": "string"
                 },
+                "phone": {
+                    "type": "string"
+                },
                 "riskScore": {
                     "type": "integer"
                 },
