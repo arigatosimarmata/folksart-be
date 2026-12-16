@@ -18,6 +18,6 @@ type OIDCUserInfo struct {
 }
 
 type OIDCClient interface {
-	BuildAuthorizationURL(cfg *TenantIDPConfig, redirectURI, state, codeChallenge, nonce string) (string, error)
+	BuildAuthorizationURL(ctx context.Context, cfg *TenantIDPConfig, redirectURI, state, codeChallenge, nonce string) (string, error)
 	ExchangeAndVerify(ctx context.Context, cfg *TenantIDPConfig, code, codeVerifier, redirectURI, nonce string) (*OIDCUserInfo, error)
 }
