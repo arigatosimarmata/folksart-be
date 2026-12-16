@@ -112,7 +112,7 @@ func (u *SSOUsecase) Authorize(ctx context.Context, tenantSlug, providerAlias, r
 		return &domain.OIDCAuthorizationURL{URL: authURL, State: state, Protocol: "saml"}, nil
 	}
 
-	authURL, err := u.oidcClient.BuildAuthorizationURL(idpCfg, redirectURI, state, challenge, nonce)
+	authURL, err := u.oidcClient.BuildAuthorizationURL(ctx, idpCfg, redirectURI, state, challenge, nonce)
 	if err != nil {
 		return nil, err
 	}

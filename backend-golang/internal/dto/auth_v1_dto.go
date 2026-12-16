@@ -125,6 +125,7 @@ type TokenV1Response struct {
 
 type CurrentUserResponse struct {
 	*UserResponse
+	Phone           string   `json:"phone,omitempty"`
 	ActorType       string   `json:"actorType"`
 	MFAEnabled      bool     `json:"mfaEnabled"`
 	WalletRef       string   `json:"walletRef,omitempty"`
