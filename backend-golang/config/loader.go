@@ -273,7 +273,7 @@ func Load() (Config, error) {
 			BackupAPIKey: getEnv("OTP_BACKUP_API_KEY", ""),
 			ResendAPIKey: strings.TrimSpace(getEnv("OTP_RESEND_API_KEY", "")),
 			ResendFrom:   strings.TrimSpace(getEnv("OTP_RESEND_FROM", "")),
-			Timeout:      getEnvDuration("OTP_TIMEOUT", time.Second),
+			Timeout:      getEnvDuration("OTP_TIMEOUT", 3*time.Second),
 			StubDelivery: getEnvBool("OTP_STUB_DELIVERY", true),
 		},
 		KYC: KYCConfig{
