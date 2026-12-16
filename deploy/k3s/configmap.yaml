@@ -12,6 +12,7 @@ data:
   LOG_TO_FILE: "false"
   LOG_LEVEL: "info"
   OTP_STUB_DELIVERY: "false"
+  OTP_TIMEOUT: "3s"
   ARGON2_MAX_CONCURRENCY: "2"
   GOMEMLIMIT: "640MiB"
   KYC_STORAGE_DIR: "/app/storage/kyc"

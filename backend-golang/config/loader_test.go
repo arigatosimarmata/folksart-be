@@ -318,3 +318,34 @@ func TestTrustedProxiesCSVAndProxyHeaderConfig(t *testing.T) {
 		t.Fatalf("expected ProxyHeader X-Real-IP, got %q", cfg.ProxyHeader)
 	}
 }
+
+func TestDefaultOTPTimeoutAndOverride(t *testing.T) {
+	isolateLoggingConfig(t)
+	dir := t.TempDir()
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(previous) })
+
+	t.Setenv("OTP_TIMEOUT", "")
+	cfgDefault, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfgDefault.OTP.Timeout != 3*time.Second {
+		t.Fatalf("expected default OTP.Timeout=3s, got %s", cfgDefault.OTP.Timeout)
+	}
+
+	t.Setenv("OTP_TIMEOUT", "2500ms")
+	cfgOverride, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfgOverride.OTP.Timeout != 2500*time.Millisecond {
+		t.Fatalf("expected override OTP.Timeout=2500ms, got %s", cfgOverride.OTP.Timeout)
+	}
+}
